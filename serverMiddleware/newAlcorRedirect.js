@@ -8,12 +8,18 @@
 //
 // Срабатывает только на первом заходе, то есть на запросе страницы к серверу.
 // Переходы внутри старого приложения идут через роутер и сюда не попадают.
-// 302, а не 301: 301 браузер запоминает навсегда.
+// Людям 302, а не 301: 301 браузер запоминает навсегда, и «остаться на старом» перестанет работать.
+// Поисковикам 301 на чистый адрес без меток: страница переехала насовсем, и в выдаче
+// должен стоять новый адрес, а не старый поддомен.
 
-const { VENUES, cleanPath, counterpartPath, newAlcorTrackedUrl } = require('../utils/newAlcorRoutes')
+const { VENUES, cleanPath, counterpartPath, needsBookPairs, newAlcorTrackedUrl } = require('../utils/newAlcorRoutes')
 const { STAY_PARAM, OLD, stayCookie, staysOnOld } = require('../utils/oldUiChoice')
+const { bookPairs } = require('../utils/bookPairs')
 
-module.exports = function (req, res, next) {
+const NEW_ALCOR = 'https://alcor.exchange'
+const CRAWLER = /bot|crawl|spider|slurp|bingpreview|facebookexternalhit|embedly|preview/i
+
+module.exports = async function (req, res, next) {
   const hostname = (req.headers.host || '').split(':')[0]
   const venue = VENUES[hostname.split('.')[0]]
   if (!venue) return next()
@@ -30,8 +36,22 @@ module.exports = function (req, res, next) {
 
   if (staysOnOld(req.headers.cookie)) return next()
 
-  const target = counterpartPath(venue, cleanPath(url.pathname), url.searchParams)
-  if (!target) return next()
+  const path = cleanPath(url.pathname)
+  const pairs = needsBookPairs(path) ? await bookPairs(venue) : undefined
+  const target = counterpartPath(venue, path, url.searchParams, pairs)
+  const crawler = CRAWLER.test(req.headers['user-agent'] || '')
+
+  // Старый UI остаётся для своих, но в поиске его быть не должно: страница без
+  // аналога в новом отдаётся поисковику с noindex.
+  if (!target) {
+    if (crawler) res.setHeader('X-Robots-Tag', 'noindex')
+    return next()
+  }
+
+  if (crawler) {
+    res.writeHead(301, { Location: `${NEW_ALCOR}${target}` })
+    return res.end()
+  }
 
   // Откуда увели: новый покажет дорогу назад на эту же страницу.
   const from = `https://${hostname}${url.pathname}${url.search}`
