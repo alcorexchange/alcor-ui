@@ -25,6 +25,11 @@ module.exports = async function (req, res, next) {
   if (!venue) return next()
 
   const url = new URL(req.url, 'http://localhost')
+  // Поисковик на старом не остаётся: `?ui=old` и cookie выбора — для людей. Иначе
+  // Googlebot, найдя ссылку «Back to the old version», получал 302 с cookie, шёл
+  // с ней назад и индексировал старую страницу с кодом 200.
+  const crawler = CRAWLER.test(req.headers['user-agent'] || '')
+  if (crawler) url.searchParams.delete(STAY_PARAM)
 
   // Пришёл по «Back to the old version»: запоминаем выбор и убираем метку из
   // адреса, чтобы она не попала в закладку.
@@ -34,12 +39,11 @@ module.exports = async function (req, res, next) {
     return res.end()
   }
 
-  if (staysOnOld(req.headers.cookie)) return next()
+  if (!crawler && staysOnOld(req.headers.cookie)) return next()
 
   const path = cleanPath(url.pathname)
   const pairs = needsBookPairs(path) ? await bookPairs(venue) : undefined
   const target = counterpartPath(venue, path, url.searchParams, pairs)
-  const crawler = CRAWLER.test(req.headers['user-agent'] || '')
 
   // Старый UI остаётся для своих, но в поиске его быть не должно: страница без
   // аналога в новом отдаётся поисковику с noindex.
