@@ -1222,5 +1222,20 @@
       "https://discord.gg/65ytAmchWn"
     ],
     "description": "AuBAR: Bringing the gold standard to DeFi. A resilient store of value built to hedge against market volatility, featuring a burn protocol that removes tokens from supply. Rewards for LP providers and staking."
+  },
+  "GEMS@gemstokensmd": {
+    "name": "Mine Drops GEMS",
+    "website": {
+      "link": "https://play.wax-pepe.vip",
+      "name": "play.wax-pepe.vip"
+    },
+    "tags": [
+      "Gaming"
+    ],
+    "socials": [
+      "https://discord.gg/HCnfWTKsK5",
+      "https://atomichub.io/explorer/collection/wax-mainnet/attunementmd"
+    ],
+    "description": "In-game currency of Mine Drops, a fantasy mining game on WAX. Mined in realms, spent on rarity unlocks and land upgrades. Contract gemstokensmd, 4 decimals, fixed 500M max supply."
   }
 }
