@@ -1237,5 +1237,15 @@
       "https://atomichub.io/explorer/collection/wax-mainnet/attunementmd"
     ],
     "description": "In-game currency of Mine Drops, a fantasy mining game on WAX. Mined in realms, spent on rarity unlocks and land upgrades. Contract gemstokensmd, 4 decimals, fixed 500M max supply."
+  },
+  "OCT@octanerushtk": {
+    "name": "Octane Rush Token",
+    "website": {
+      "link": "https://waxoctanerush.com/",
+      "name": "Octane Rush Website"
+    },
+    "tags": ["Gaming", "P2E", "NFT"],
+    "socials": ["https://discord.gg/bbstudio", "https://twitter.com/waxoctanerush"],
+    "description": "OCT is the official utility token of OctaneRush, an NFT racing game built on the WAX blockchain. Used for in-game rewards, purchases, upgrades, and the racing economy."
   }
 }
