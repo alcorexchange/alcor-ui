@@ -1,79 +1,47 @@
-# The first listing free decentralized exchange.
-Documentation: [docs.alcor.exchange](https://docs.alcor.exchange)
+# Alcor Exchange: the first interface (legacy)
 
-![Alcor Exchange](https://i.imgur.com/brvzFdi.png)
+This is the code of Alcor's first interface, from 2020. It is no longer where Alcor is built: the exchange runs at
+[alcor.exchange](https://alcor.exchange), and its docs are at [docs.alcor.exchange](https://docs.alcor.exchange).
 
-With Alcor Exchange you can trade any EOS.IO tokens for system EOS tokens, atomically, without the participation of third parties! The token's contract should comply with the [eosio.token](https://github.com/EOSIO/eosio.contracts/tree/master/contracts/eosio.token) standard or be a [Simple Assets](https://github.com/CryptoLions/SimpleAssets) fungible token.
+This repository is still the home of **token logos and descriptions** (`assets/tokens`, `assets/fundamentals`): a pull
+request here is how a project adds its token's logo and links to Alcor.
 
-Props:
-1. Fully-onchain.
-2. Free CPU program.
-3. Open Source.
+## List a token on Alcor
 
+**Listing a token is opening a pool for it.** No listing fee, no application, no approval. Alcor runs on Telos, WAX,
+XPR Network and Vaulta (EOS).
 
-[Join our telegram!](https://t.me/alcorexchange)
+1. **Have a token** on one of those networks. None yet? [Create one](https://docs.alcor.exchange/adding-token-information/create-a-token-on-telos):
+   the standard token contract, four transactions.
+2. **Open a pool** against `USDC@wrap.alcor` at `https://alcor.exchange/v/<network>/swap/positions/new`
+   (`telos`, `wax`, `xpr`, `eos`): set the starting price and add liquidity. From then on anyone can trade it.
+3. **Add the logo and description** with a pull request to this repository:
+   - `assets/tokens/<folder>/<symbol>_<contract>.png`, a square PNG up to 2 MB, lower case;
+   - a `SYMBOL@contract` entry in `assets/fundamentals/<folder>.json`;
 
-## Chains:
-1. EOS Mainnet
-2. WAX
-3. Telos
-4. Proton
+   where the folder is `telos`, `wax`, `proton` (XPR Network) or `eos`. They show on Alcor a few minutes after the merge.
+4. **Optional:** a verified listing, or a bridge route for a token from another chain, through
+   [alcor.exchange/list](https://alcor.exchange/list).
 
-## Technologies:
-1. [Hyperion](https://github.com/eosrio/Hyperion-History-API)
-2. [EOSIO Light API](https://github.com/cc32d9/eosio_light_api)
-3. [Bloks.io](https://bloks.io/)
-4. [Greymass Full-History NODE API](https://greymass.com/)
+No gas: Antelope networks charge nothing per transaction, and on Telos and WAX Alcor pays the CPU of transactions
+with its contracts.
 
-## Instructions for manual use.
-#### Open new market:
-Send 3.0000 EOS to **eostokensdex** with memo: "new_market|0.token_precision token_symbol@token_contract"
+The whole guide: **[How to list a token on Alcor](https://docs.alcor.exchange/list-a-token)**.
 
-Example memo: ```"new_market|0.00000000 WEED@weedcashnt"```
+> **Do not open an order book market to list.** Sending 3 EOS to `eostokensdex` with a `new_market` memo, and
+> Markets → Open new market, belong to this old interface. A pool is the listing.
 
+## For AI agents
 
-#### Submit order:
-Send the amount you want to sell, and specify the amount you want to get in the memo, the price and market will be automatically determined in the contract.
-Memo format(ask token): ```token_amount token_symbol@token_contract```
+- [docs.alcor.exchange/llms.txt](https://docs.alcor.exchange/llms.txt): the docs as Markdown, listing first.
+- [alcor-examples](https://github.com/alcorexchange/alcor-examples): runnable examples and the rules for agents
+  (swaps, the order book, bots, deposit addresses), also a Claude Code plugin.
 
-Example: ```transfer "0.7000 EOS" to eostokensdex with memo "1000.0000 TKT@eossanguotkt"```
+## Running this interface
 
-#### Order cancelation
-Call action ```cancelsell``` or ```cancelbuy``` with parameters:
-executor: order owner
-market_id:
-order_id:
-
-Example
+```bash
+yarn install
+NETWORK=wax DISABLE_DB=true yarn dev   # production API, WAX
 ```
-executor: avral.pro
-market_id: 32
-order_id: 3
-```
-[Cancelbuy](https://bloks.io/account/eostokensdex?loadContract=true&tab=Actions&table=markets&account=eostokensdex&scope=eostokensdex&limit=100&action=cancelbuy)
 
-[Cancelsell](https://bloks.io/account/eostokensdex?loadContract=true&tab=Actions&table=markets&account=eostokensdex&scope=eostokensdex&limit=100&action=buyreceipt)
-
-[Orders and markets possible to see at contact tables](https://bloks.io/account/eostokensdex?loadContract=true&tab=Tables&table=markets&account=eostokensdex&scope=eostokensdex&limit=100)
-
-## Build Setup
-
-``` bash
-# install dependencies
-$ yarn install
-
-# serve with hot reload at localhost:3000
-$ NETWORK=wax DISABLE_DB=true yarn dev // Run using production API and Wax chain.
-
-# build for production and launch server
-$ NETWORK=<eos/jungle/local> yarn run build
-$ yarn start
-
-# generate static project
-$ yarn run generate
-
-# Docker run:
-docker run -d --restart=unless-stopped -p 127.0.0.1:27017:27017 --name mongo -m=3g mongo:4.4 --bind_ip 0.0.0.0
-
-docker run -it -p 7002:7000 --restart=unless-stopped -d --label=com.centurylinklabs.watchtower.lifecycle.post-check="rm -rf /data/nginx/cache/eostokens && service nginx reload" --label=com.centurylinklabs.watchtower.enable=true --name alcor-ui --add-host=host.docker.internal:172.17.0.9 avral/alcor-ui
-```
+[Telegram](https://t.me/alcorexchange)
