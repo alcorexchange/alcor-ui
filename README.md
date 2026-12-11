@@ -8,8 +8,8 @@ request here is how a project adds its token's logo and links to Alcor.
 
 ## List a token on Alcor
 
-**Listing a token is opening a pool for it.** No listing fee, no application, no approval. Alcor runs on Telos, WAX,
-XPR Network and Vaulta (EOS).
+**Listing a token is opening a pool or a spot market for it.** No application, no approval. A pool is free; a spot
+market (order book) costs 20 USDT or USDC. Alcor runs on Telos, WAX, XPR Network and Vaulta (EOS).
 
 1. **Have a token** on one of those networks. None yet? [Create one](https://docs.alcor.exchange/adding-token-information/create-a-token-on-telos):
    the standard token contract, four transactions.
@@ -28,8 +28,12 @@ with its contracts.
 
 The whole guide: **[How to list a token on Alcor](https://docs.alcor.exchange/list-a-token)**.
 
-> **Do not open an order book market to list.** Sending 3 EOS to `eostokensdex` with a `new_market` memo, and
-> Markets → Open new market, belong to this old interface. A pool is the listing.
+**A spot market instead of, or beside, the pool:** one transaction on Telos, WAX or XPR Network, a 20 USDT or USDC
+fee, no approval. Choose the lot and the price step carefully: only Alcor can change them later.
+Guide: **[How to open a spot market](https://docs.alcor.exchange/open-a-spot-market)**.
+
+> **Not the old order book.** Sending 3 EOS to `eostokensdex` with a `new_market` memo, and Markets → Open new
+> market, belong to this old interface's 2020 order book, which is closed.
 
 ## For AI agents
 
