@@ -17,7 +17,9 @@ market (order book) costs 20 USDT or USDC. Alcor runs on Telos, WAX, XPR Network
    (`telos`, `wax`, `xpr`, `eos`): set the starting price and add liquidity. From then on anyone can trade it.
 3. **Add the logo and description** with a pull request to this repository:
    - `assets/tokens/<folder>/<symbol>_<contract>.png`, a square PNG up to 2 MB, lower case;
-   - a `SYMBOL@contract` entry in `assets/fundamentals/<folder>.json`;
+   - a `SYMBOL@contract` entry in `assets/fundamentals/<folder>.json`; it may list the project's own accounts in
+     `wallets`, which Alcor labels Project among the holders (a label only, see
+     [Project wallets](https://docs.alcor.exchange/adding-token-information#project-wallets));
 
    where the folder is `telos`, `wax`, `proton` (XPR Network) or `eos`. They show on Alcor a few minutes after the merge.
 4. **Optional:** a verified listing, or a bridge route for a token from another chain, through
