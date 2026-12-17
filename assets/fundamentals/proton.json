@@ -654,5 +654,21 @@
       "https://x.com/LachlanGrant90"
     ],
     "description": "Mold grows on what's left alone. MOLD started as a real tub of yogurt forgotten in the fridge, so disgusting it turned into art. Penicillin was found the same way, in a dish Fleming left alone in 1928. Spores land where it's still. Don't touch it. Let it grow."
+  },
+"BEE@protonbee": {
+      "name": "BEE",
+      "website": {
+        "link": "https://explorer.xprnetwork.org/account/protonbee",
+        "name": "BEE on XPR Network"
+      },
+      "tags": [
+        "meme",
+        "bee",
+        "honey",
+        "deflationary",
+        "burn"
+      ],
+      "socials": [],
+      "description": "BEE 🐝 is a smug little community meme token on XPR Network, priced in HONEY 🍯. Every transfer burns 0.6% 🔥 and sends 0.3% to the BEE treasury, so supply shrinks the more it trades. Main liquidity is the 1% BEE/HONEY pool on Alcor, with launch liquidity locked for 12 months. Max supply 9,634,200,000,000 BEE. Community token, not affiliated with Metallicus."
+    }
   }
-}
