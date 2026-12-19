@@ -1247,5 +1247,15 @@
     "tags": ["Gaming", "P2E", "NFT"],
     "socials": ["https://discord.gg/bbstudio", "https://twitter.com/waxoctanerush"],
     "description": "OCT is the official utility token of OctaneRush, an NFT racing game built on the WAX blockchain. Used for in-game rewards, purchases, upgrades, and the racing economy."
+  },
+  "TKTN@tktntktntktn": {
+    "name": "The Kind Token Network",
+    "tags": ["DeFi", "DEX", "Utility"],
+    "description": "TKTN (The Kind Token Network) is the core utility and reward token of TKTN Swap on WAX, a 6-DEX aggregator (Alcor, Defibox, Nefty, AtomicDEX, WhatIFX, and Taco) offering TKTN cashback on swaps, dust sweeps, and staking locks."
+  },
+  "TKTRAM@tktntktntktn": {
+    "name": "TKTN RAM",
+    "tags": ["DeFi", "Utility", "RAM"],
+    "description": "TKTRAM is the RAM-recovery reward token of The Kind Token Network (TKTN) on WAX. Users who close empty token balance rows via TKTN Swap Free Your RAM tool reclaim WAX RAM and earn TKTRAM rewards."
   }
 }
