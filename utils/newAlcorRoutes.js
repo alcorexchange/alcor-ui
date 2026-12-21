@@ -125,6 +125,10 @@ const ROUTES = [
 
   // Новый сам уводит на свап, если у сети нет стейкинга.
   [/^\/staking$/, (m, q, venue) => `/v/${venue}/staking`],
+
+  // Создание NFT на Telos: ссылка стоит на чужом сайте. NFT в новом нет, туда
+  // ведём в Alcor на XPR — с этим venue человек и откроет его впервые.
+  [/^\/nft-market\/create$/, (m, q, venue) => (venue === 'telos' ? '/v/xpr/swap' : null)],
 ]
 
 /**

@@ -42,3 +42,8 @@ test('only a spot market asks for the book list', () => {
   assert.equal(needsBookPairs('/swap'), false)
   assert.equal(needsBookPairs('/trade'), false)
 })
+
+test('creating an NFT on Telos leads to Alcor on XPR; elsewhere it stays', () => {
+  assert.equal(counterpartPath('telos', '/nft-market/create', q), '/v/xpr/swap')
+  assert.equal(counterpartPath('wax', '/nft-market/create', q), null)
+})
