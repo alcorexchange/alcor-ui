@@ -51,7 +51,6 @@ div
 </template>
 
 <script>
-import { captureException } from '@sentry/browser'
 import { mapActions, mapGetters } from 'vuex'
 
 import TokenImage from '~/components/elements/TokenImage'
@@ -101,7 +100,6 @@ export default {
           })
         }
       } catch (rpcError) {
-        captureException(rpcError)
         return error({ message: 'Error fetching order: ' + rpcError, statusCode: 500 })
       }
     }
@@ -172,7 +170,6 @@ export default {
         })
         this.$router.push({ name: 'otc' })
       } catch (e) {
-        captureException(e, { extra: { order } })
         this.$notify({
           title: 'Place order',
           message: e.message,
@@ -216,7 +213,6 @@ export default {
           }
         )
       } catch (e) {
-        captureException(e, { extra: { order: this.order } })
         this.$notify({
           title: 'Place order',
           message: e.message,

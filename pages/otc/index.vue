@@ -102,7 +102,6 @@
 </template>
 
 <script>
-import { captureException } from '@sentry/browser'
 import { mapState, mapGetters, mapActions } from 'vuex'
 
 import NewOrderForm from '~/components/otc/NewOrderForm.vue'
@@ -230,7 +229,6 @@ export default {
         this.$notify({ title: 'Success', message: `You fill ${id} order`, type: 'success' })
         this.fetch()
       } catch (e) {
-        captureException(e, { extra: { buy, id } })
         this.$notify({ title: 'Place order', message: e.message, type: 'error' })
         console.log(e)
       } finally {
@@ -246,7 +244,6 @@ export default {
       try {
         await this.fetchOrders()
       } catch (e) {
-        captureException(e)
         this.$notify({ title: 'Load orders', message: e.message, type: 'error' })
       } finally {
         this.loading = false

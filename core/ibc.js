@@ -2,7 +2,6 @@ import createHash from 'create-hash'
 import { SerialBuffer, createInitialTypes, getTypesFromAbi } from 'enf-eosjs/dist/eosjs-serialize'
 import { Api } from 'enf-eosjs'
 
-import { captureException } from '@sentry/browser'
 import { getProveContract } from '../utils/ibc'
 
 class WsQueue {
@@ -235,7 +234,6 @@ export class IBCTransfer {
               tx
             )
           } catch (ex) {
-            captureException(ex)
             chain.rpc.nextEndpoint()
             //handle duplicate tx error, in case it auto got included in next block than reported, check next block and so on
             console.log(ex)
@@ -248,7 +246,6 @@ export class IBCTransfer {
           }
         }
       } catch (ex) {
-        captureException(ex)
         chain.rpc.nextEndpoint()
 
         console.log('lost internet, retrying', ex)
@@ -501,7 +498,6 @@ export class IBCTransfer {
             if (header.schedule_version < target_schedule) min_block = blocknum
             else max_block = blocknum
           } catch (ex) {
-            captureException(ex)
             this.source.rpc.nextEndpoint()
             console.log('Internet connection lost, retrying')
           }
@@ -527,7 +523,6 @@ export class IBCTransfer {
         blocknum = header.block_num
         return blocknum
       } catch (ex) {
-        captureException(ex)
         this.destination.rpc.nextEndpoint()
         console.log('getProducerScheduleBlock ex', ex)
         throw new Error(ex)
@@ -593,7 +588,6 @@ export class IBCTransfer {
           if (bHeader.new_producer_schedule) newPendingBlockHeader = bHeader
           else currentBlock--
         } catch (ex) {
-          captureException(ex)
           this.source.rpc.nextEndpoint()
           console.log('Internet connection lost, retrying')
         }

@@ -161,7 +161,6 @@ module.exports = {
   modules: [
     // Doc: https://github.com/nuxt-community/axios-module#usage
     '@nuxtjs/axios',
-    '@nuxtjs/sentry',
     'nuxt-highcharts',
     //'vue-github-buttons/nuxt',
     'vue-scrollto/nuxt',
@@ -202,15 +201,6 @@ module.exports = {
   },
 
   //components: true,
-
-  /*
-   ** Sentry module configuration
-   */
-  sentry: {
-    dsn: 'https://b28cbcd4c0ba438bbb8b6baeebf5fba0@sentry.alcor.exchange/2',
-    disabled: true, // TODO DISABLED FOR NOW! (second server host sentry)
-    publishRelease: true
-  },
 
   buildModules: [
     '@nuxtjs/color-mode',

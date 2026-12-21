@@ -1,7 +1,6 @@
 import cloneDeep from 'lodash/cloneDeep'
 import posthog from 'posthog-js'
 
-import { captureException } from '@sentry/browser'
 import { Big } from 'big.js'
 import { parseToken, constructPoolInstance } from '~/utils/amm'
 
@@ -601,7 +600,6 @@ export const actions = {
 
       return { err: false, desc: res }
     } catch (e) {
-      captureException(e, { extra: { order: this.order } })
       return { err: true, desc: e }
     }
   },
@@ -666,7 +664,6 @@ export const actions = {
 
       return { err: false, desc: res }
     } catch (e) {
-      captureException(e, { extra: { order: this.order } })
       return { err: true, desc: e }
     }
   },

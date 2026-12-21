@@ -82,7 +82,6 @@ el-card.box-card.mt-3(v-if='!no_found')
 </template>
 
 <script>
-import { captureException } from '@sentry/browser'
 import { mapState, mapActions, mapGetters } from 'vuex'
 
 import TokenImage from '~/components/elements/TokenImage'
@@ -120,7 +119,6 @@ export default {
         })
       }
     } catch (e) {
-      captureException(e)
       return error({ message: 'Error fetching order: ' + e, statusCode: 500 })
     }
   },
@@ -200,7 +198,6 @@ export default {
         this.$router.push({ name: 'nft-market' })
         //this.$store.dispatch('nft/fetch')
       } catch (e) {
-        captureException(e, { extra: { order } })
         this.$notify({
           title: 'Place order',
           message: e.message,
@@ -233,7 +230,6 @@ export default {
           type: 'success'
         })
       } catch (e) {
-        captureException(e, { extra: { order: this.order } })
         this.$notify({
           title: 'Place order',
           message: e.message,

@@ -83,7 +83,6 @@
 </template>
 
 <script>
-import { captureException } from '@sentry/browser'
 
 import { mapGetters, mapState } from 'vuex'
 import { asset } from 'eos-common'
@@ -222,7 +221,6 @@ export default {
         })
         precision = stat.supply.symbol.precision()
       } catch (e) {
-        captureException(e, { extra: { token } })
         this.$notify({
           title: 'Fetch token precision',
           message: e.message + ' \n Set precision ' + precision,
@@ -304,7 +302,6 @@ export default {
         })
         this.$router.push('/trade/' + `${symbol}-${contract}_${this.base_token.symbol}-${this.base_token.contract}`)
       } catch (e) {
-        captureException(e, { extra: { contract, symbol, precision } })
         this.$notify({ title: 'Market creation', message: e, type: 'error' })
         console.log(e)
       }

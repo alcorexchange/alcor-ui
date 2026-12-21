@@ -66,7 +66,6 @@ div
 <script>
 import axios from 'axios'
 import { mapGetters } from 'vuex'
-import { captureException } from '@sentry/browser'
 
 import TokenImage from '~/components/elements/TokenImage'
 import { calculatePrice } from '~/utils'
@@ -166,7 +165,6 @@ export default {
         precision = stat.supply.symbol.precision()
         console.log(precision)
       } catch (e) {
-        captureException(e, { extra: { token } })
         this.$notify({ title: 'Fetch token', message: e.message, type: 'warning' })
         console.log(e)
       }
@@ -233,7 +231,6 @@ export default {
         this.visible = false
         this.$store.dispatch('otc/fetchOrders')
       } catch (e) {
-        captureException(e, { extra: { form } })
         this.$notify({ title: 'Place order', message: e.message, type: 'error' })
         console.log(e)
       } finally {

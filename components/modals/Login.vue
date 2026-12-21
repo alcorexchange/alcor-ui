@@ -60,7 +60,6 @@
 
 <script>
 // TODO Добавить открытие кошельков под разные чейны
-import { captureException } from '@sentry/browser'
 import { mapState } from 'vuex'
 import AlcorButton from '@/components/AlcorButton'
 import AlcorModal from '~/components/AlcorModal.vue'
@@ -150,7 +149,6 @@ export default {
         await this.$store.dispatch('chain/login', provider)
         this.$store.dispatch('modal/closeModal')
       } catch (e) {
-        captureException(e)
         this.$notify({
           title: `${provider} login error`,
           message: e,

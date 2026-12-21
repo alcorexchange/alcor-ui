@@ -81,7 +81,6 @@ div
 
 <script>
 import { mapState, mapGetters } from 'vuex'
-import { captureException } from '@sentry/browser'
 import { prepareNFT } from '~/utils'
 
 import TokenImage from '~/components/elements/TokenImage'
@@ -200,7 +199,6 @@ export default {
 
         this.$store.dispatch('nft/fetch')
       } catch (e) {
-        captureException(e, { extra: { buy: this.buy, sell: this.sell } })
         this.$notify({ title: 'Place order', message: e.message, type: 'error' })
         console.log(e)
       } finally {
