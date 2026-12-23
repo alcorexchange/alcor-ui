@@ -1257,5 +1257,10 @@
     "name": "TKTN RAM",
     "tags": ["DeFi", "Utility", "RAM"],
     "description": "TKTRAM is the RAM-recovery reward token of The Kind Token Network (TKTN) on WAX. Users who close empty token balance rows via TKTN Swap Free Your RAM tool reclaim WAX RAM and earn TKTRAM rewards."
+  },
+  "TKTBRN@tktntktntktn": {
+    "name": "TKTN Burn & Play",
+    "tags": ["DeFi", "Gaming", "Utility", "Deflationary"],
+    "description": "TKTBRN is the Burn & Play arcade reward token of The Kind Token Network (TKTN) on WAX. Players burn eligible inactive NFTs to earn game tickets and TKTBRN hold, then compete in skill and .io mini-games to claim their rewards."
   }
 }
