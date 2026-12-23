@@ -39,26 +39,13 @@ function cleanPath(pathname) {
   return pathname.replace(LOCALE, '').replace(/\/+$/, '') || '/'
 }
 
-// Где на новом Alcor есть книга v2 (`book.alcor`): на WAX и XPR рядом с v1, ссылка
-// на её рынок — тот же ключ с `?book=v2`; у Telos книга одна, без метки.
-const BOOK_QUERY = {
-  wax: '?book=v2',
-  xpr: '?book=v2',
-  telos: '',
-}
-
 /**
- * Рынок старого спота (`pussy-xprpussydao_xpr-eosio.token`: что торгуют _ за что).
- * Книга v1 на новом Alcor устарела, поэтому пара уходит в книгу v2, если она там
- * есть, иначе — на свап за ту же монету: XPR → PUSSY.
- *
- * @param {Set<string>} [bookPairs] - ключи рынков книги v2 этой сети, если известны
+ * Рынок старого спота (`pussy-xprpussydao_xpr-eosio.token`: что торгуют _ за что)
+ * открывается свапом за ту же монету: XPR → PUSSY. И там, где есть книга v2: новые люди
+ * из Google торгуют на свапе пары чаще, чем на споте (21% против 8%, конец 2026).
  */
-function tradePath(venue, pair, bookPairs) {
+function tradePath(venue, pair) {
   if (!pair) return null
-  if (bookPairs && bookPairs.has(pair) && venue in BOOK_QUERY) {
-    return `/v/${venue}/spot/${pair}${BOOK_QUERY[venue]}`
-  }
 
   const [traded, price] = pair.split('_')
   return `/v/${venue}/swap/${price}_${traded}`
@@ -78,7 +65,7 @@ const ROUTES = [
   // У остальных сетей своего лендинга нет, их главная — свап.
   [/^\/$/, (m, q, venue) => (venue === 'wax' ? '/' : `/v/${venue}/swap`)],
 
-  [/^\/trade\/([^/]+)$/, (m, q, venue, bookPairs) => tradePath(venue, pairId(m[1]), bookPairs)],
+  [/^\/trade\/([^/]+)$/, (m, q, venue) => tradePath(venue, pairId(m[1]))],
   [/^\/markets$/, (m, q, venue) => `/v/${venue}/analytics?tab=pairs`],
 
   // `?output=` без `?input=` новый своп не понимает, такие остаются.
@@ -137,22 +124,16 @@ const ROUTES = [
  * @param {string} venue - из `VENUES`
  * @param {string} path - уже через `cleanPath`
  * @param {URLSearchParams} query
- * @param {Set<string>} [bookPairs] - рынки книги v2 сети; без них рынок спота уходит на свап
  */
-function counterpartPath(venue, path, query, bookPairs) {
+function counterpartPath(venue, path, query) {
   const pair = swapPairPath(venue, path, query)
   if (pair) return pair
 
   for (const [pattern, toPath] of ROUTES) {
     const match = path.match(pattern)
-    if (match) return toPath(match, query, venue, bookPairs)
+    if (match) return toPath(match, query, venue)
   }
   return null
-}
-
-/** Нужны ли пути `bookPairs`: только рынку спота. */
-function needsBookPairs(path) {
-  return /^\/trade\/[^/]+$/.test(path)
 }
 
 /**
@@ -172,6 +153,5 @@ module.exports = {
   VENUES,
   cleanPath,
   counterpartPath,
-  needsBookPairs,
   newAlcorTrackedUrl,
 }

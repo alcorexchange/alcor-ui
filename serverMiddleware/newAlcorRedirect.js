@@ -12,14 +12,13 @@
 // Поисковикам 301 на чистый адрес без меток: страница переехала насовсем, и в выдаче
 // должен стоять новый адрес, а не старый поддомен.
 
-const { VENUES, cleanPath, counterpartPath, needsBookPairs, newAlcorTrackedUrl } = require('../utils/newAlcorRoutes')
+const { VENUES, cleanPath, counterpartPath, newAlcorTrackedUrl } = require('../utils/newAlcorRoutes')
 const { STAY_PARAM, OLD, stayCookie, staysOnOld } = require('../utils/oldUiChoice')
-const { bookPairs } = require('../utils/bookPairs')
 
 const NEW_ALCOR = 'https://alcor.exchange'
 const CRAWLER = /bot|crawl|spider|slurp|bingpreview|facebookexternalhit|embedly|preview/i
 
-module.exports = async function (req, res, next) {
+module.exports = function (req, res, next) {
   const hostname = (req.headers.host || '').split(':')[0]
   const venue = VENUES[hostname.split('.')[0]]
   if (!venue) return next()
@@ -42,8 +41,7 @@ module.exports = async function (req, res, next) {
   if (!crawler && staysOnOld(req.headers.cookie)) return next()
 
   const path = cleanPath(url.pathname)
-  const pairs = needsBookPairs(path) ? await bookPairs(venue) : undefined
-  const target = counterpartPath(venue, path, url.searchParams, pairs)
+  const target = counterpartPath(venue, path, url.searchParams)
 
   // Старый UI остаётся для своих, но в поиске его быть не должно: страница без
   // аналога в новом отдаётся поисковику с noindex.
