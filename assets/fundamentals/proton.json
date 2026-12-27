@@ -1,4 +1,17 @@
 {
+    "CFT@chainfeed": {
+    "name": "Chainfeed",
+    "website": {
+      "link": "https://chainfeed.space",
+      "name": "chainfeed.space"
+    },
+    "tags": [
+      "social",
+      "community",
+      "XPR"
+    ],
+    "description": "ChainFeed is a Web3 social network on XPR Network. CFT is its community token, used for tips and rewards inside the app."
+  },
   "FALA@for3x": {
     "name": "Free At Last",
     "website": {
