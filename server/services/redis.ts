@@ -1,17 +1,31 @@
-import { createClient, RedisClientType } from 'redis'
+import { createClient } from 'redis'
+import type { RedisClientType } from 'redis'
 
 let client: RedisClientType | null = null
 let publisher: RedisClientType | null = null
 let subscriber: RedisClientType | null = null
 let connectionPromise: Promise<void> | null = null
 
+// node-redis emits 'error' on every connection failure. EventEmitter throws
+// when there is no listener, so a Redis restart or outage would crash the
+// whole service. With the listener it logs and node-redis reconnects.
+export function createRedisClients(options?: Parameters<typeof createClient>[0]) {
+  const client = createClient(options) as RedisClientType
+  const publisher = client.duplicate()
+  const subscriber = client.duplicate()
+
+  for (const [name, c] of Object.entries({ client, publisher, subscriber })) {
+    c.on('error', (e) => console.error(`Redis ${name} error:`, e.message))
+  }
+
+  return { client, publisher, subscriber }
+}
+
 export async function initRedis(): Promise<void> {
   if (connectionPromise) return connectionPromise
 
   connectionPromise = (async () => {
-    client = createClient()
-    publisher = client.duplicate()
-    subscriber = client.duplicate()
+    ;({ client, publisher, subscriber } = createRedisClients())
 
     await Promise.all([
       client.connect(),
