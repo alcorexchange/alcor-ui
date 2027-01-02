@@ -5,8 +5,9 @@ import { Position as PositionClass } from '@alcorexchange/alcor-swap-sdk'
 
 import { Router } from 'express'
 import { Match, Swap, PositionHistory, Position } from '../../models'
-import { getRedisPosition, getPoolInstance } from '../swapV2Service/utils'
-import { getChainRpc, fetchAllRows } from '../../../utils/eosjs'
+import { getRedisPosition, getPoolInstance, sanitizePositionFeesUSD, getPositionLockStatus } from '../swapV2Service/utils'
+import { fetchAllRows } from '../../../utils/eosjs'
+import { getChain } from '../chain'
 import { updatePool } from '../swapV2Service'
 import { redis } from '../../utils'
 import { getIncentives } from './farms'
@@ -15,11 +16,21 @@ import { getIncentives } from './farms'
 export const account = Router()
 const PrecisionMultiplier = bigInt('1000000000000000000')
 
+// Open positions of an account, raw from the owner index (no stats)
+async function getAccountOpenPositions(chain: string, account: string) {
+  return JSON.parse(await redis().get(`positions_${chain}_owner_${account}`)) || []
+}
+
+// Ids of the pools an account holds open positions in
+export async function getAccountPoolIds(chain: string, account: string): Promise<Set<number>> {
+  const positions = await getAccountOpenPositions(chain, account)
+  return new Set(positions.map((p) => Number(p.pool)))
+}
+
 export async function getAccountPoolPositions(chain: string, account: string) {
   const startTime = performance.now()
 
-  // Use owner index for fast lookup
-  const accountPositions = JSON.parse(await redis().get(`positions_${chain}_owner_${account}`)) || []
+  const accountPositions = await getAccountOpenPositions(chain, account)
 
   const tokenPrices = JSON.parse(await redis().get(`${chain}_token_prices`))
   const historyCache = new Map()
@@ -73,15 +84,10 @@ async function getCurrentPositionState(chain, plainPosition, tokenPrices = null)
     parseFloat(position.amountA.toFixed()) * tokenAUSDPrice +
     parseFloat(position.amountB.toFixed()) * tokenBUSDPrice
 
-  let totalFeesUSD = parseFloat(feesA) * tokenAUSDPrice + parseFloat(feesB) * tokenBUSDPrice
-
-  // Sanity check: non-atomic reads (MongoDB pool + Redis ticks/positions) can cause
-  // SDK's subIn128 to wrap around, producing astronomical fee values.
-  // Cap: fees should never exceed 100x the position's principal value (and at least $1B hard cap).
-  const maxSaneFees = Math.max(positionValueUSD * 100, 1_000_000_000)
-  if (!Number.isFinite(totalFeesUSD) || totalFeesUSD < 0 || totalFeesUSD > maxSaneFees) {
-    totalFeesUSD = 0
-  }
+  const totalFeesUSD = sanitizePositionFeesUSD(
+    parseFloat(feesA) * tokenAUSDPrice + parseFloat(feesB) * tokenBUSDPrice,
+    positionValueUSD
+  )
 
   const totalValue = positionValueUSD + totalFeesUSD
 
@@ -147,7 +153,7 @@ export async function getPositionStats(
   const depositedUSDTotal = +(mintedUSD - burnedUSD).toFixed(4)
   const closed = liquidity === BigInt(0)
 
-  const stats = { depositedUSDTotal, closed, collectedFees }
+  const stats = { depositedUSDTotal, closed, collectedFees, ...getPositionLockStatus(redisPosition) }
 
   let current: { feesA: string, feesB: string, totalValue: number, totalFeesUSD: number, pNl?: number } = {
     feesA: '0.0000',
@@ -168,7 +174,7 @@ export async function getPositionStats(
 }
 
 async function loadUserFarms(network: Network, account: string) {
-  const rpc = getChainRpc(network.name)
+  const rpc = getChain(network.name).rpc()
   const positions = await getAccountPoolPositions(network.name, account)
 
   const positionIds = positions.map(p => Number(p.id))

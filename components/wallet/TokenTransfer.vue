@@ -33,7 +33,6 @@
 </template>
 
 <script>
-import { captureException } from '@sentry/browser'
 import { mapState } from 'vuex'
 
 import config from '~/config'
@@ -189,7 +188,6 @@ export default {
           }
         )
       } catch (e) {
-        captureException(e)
         this.$notify({
           title: 'Transfer error',
           message: e.message,

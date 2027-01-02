@@ -1,24 +1,33 @@
 import { Asset } from '@wharfkit/antelope'
-import { Router } from 'express'
 import { cacheSeconds } from 'route-cache'
 
 import { SwapPool, Market, GlobalStats, SwapBar, Bar, Swap, Match, SwapChartPoint } from '../../models'
-import { getTokens, fetchPlatformBalances } from '../../utils'
+import { getTokens, upsertTokenPrice } from '../../utils'
+import { fetchPlatformBalances } from '../chain/balances'
+import { buildOnDemandToken } from '../updaterService/prices'
 import { getRedis } from '../redis'
+import { getSwrPayload } from '../swrCache'
 import { getScamLists } from '../apiV2Service/config'
 import { getSwapBarPriceAsString } from '../../../utils/amm'
 import { resolutions as candleResolutions, normalizeResolution } from '../updaterService/charts'
 import { getIncentives } from '../apiV2Service/farms'
+import { getAccountPoolIds } from '../apiV2Service/account'
 import { getChainRpc } from '../../../utils/eosjs'
 import { getOrderbook } from '../orderbookService/start'
 import { sqrt } from '../../../utils/bigint'
+import { getLpLeaderboardRedisKey } from '../updaterService/lpLeaderboard'
+import { getLockedLiquidityByToken, buildLockedLiquidityCard } from './lockedLiquidity'
 import { getProtonTokenRegistryEntry } from '../protonTokenRegistryService'
 import type { ProtonTokenRegistryEntry } from '../protonTokenRegistryService'
 import { getSimpleTokenLogoUrl } from '../simpleTokenLogoService'
+import { isSuppressedTokenLogo } from '../tokenLogoDenylist'
+import { buildHolderDistribution } from './holderDistribution'
+import { asyncRouter } from '../asyncRouter'
+import { GLOBAL_STATS_HOUR_START, MAX_CHART_POINTS, chartRange, fillSeries, mongoBucketStart } from './chartSeries'
 import fs from 'fs'
 import path from 'path'
 
-export const analytics = Router()
+export const analytics = asyncRouter()
 
 const WINDOW_MAP_MS: Record<string, number> = {
   '24h': 24 * 60 * 60 * 1000,
@@ -80,7 +89,7 @@ function safeNumber(value: any, fallback = 0) {
   return Number.isFinite(n) ? n : fallback
 }
 
-function getSafeUsdPrice(token: any, fallback = 0) {
+export function getSafeUsdPrice(token: any, fallback = 0) {
   return safeNumber(token?.safe_usd_price, fallback)
 }
 
@@ -157,6 +166,13 @@ function calcPoolFeeApr7d(pool: any) {
   return Number.isFinite(apr) ? Number(apr.toFixed(2)) : 0
 }
 
+// `limit` and `page` of a list query; anything that isn't a positive number takes the default.
+function parsePagination(query: any, defaultLimit: number, maxLimit: number) {
+  const limit = Math.min(parseInt(String(query.limit), 10) || defaultLimit, maxLimit)
+  const page = parseInt(String(query.page), 10) || 1
+  return { limit: Math.max(limit, 1), page: Math.max(page, 1) }
+}
+
 function parseIncludes(input: any) {
   const raw = String(input || '').toLowerCase()
   if (!raw) return new Set<string>()
@@ -173,151 +189,25 @@ function getOverviewCacheKey(req: any) {
 const ANALYTICS_RESPONSE_SWR_STALE_MS = 60 * 60 * 1000
 const OVERVIEW_RESPONSE_SWR_FRESH_MS = OVERVIEW_CACHE_SECONDS * 1000
 const TOKENS_RESPONSE_SWR_FRESH_MS = 60 * 1000
-const ANALYTICS_RESPONSE_SWR_LOCK_TTL_SECONDS = 120
-const ANALYTICS_RESPONSE_SWR_WAIT_MS = 12000
-
-type SwrEnvelope<T> = {
-  ts: number
-  payload: T
-}
+// Search results are cheap to rebuild and must not hide newly listed tokens
+// behind an hour-old empty answer.
+const TOKENS_SEARCH_RESPONSE_SWR_STALE_MS = 2 * 60 * 1000
 
 function buildAnalyticsResponseSwrKey(route: string, req: any) {
   const network = req.app.get('network')
   return `analytics_v3_swr|${route}|${network?.name || 'unknown'}|${req.originalUrl}`
 }
 
-function buildAnalyticsResponseSwrLockKey(cacheKey: string) {
-  return `${cacheKey}|lock`
-}
-
-async function readSwrEnvelope<T>(cacheKey: string): Promise<SwrEnvelope<T> | null> {
-  const redis = getRedis()
-  try {
-    const raw = await redis.get(cacheKey)
-    if (!raw) return null
-    const parsed = JSON.parse(raw)
-    const ts = safeNumber(parsed?.ts, 0)
-    if (!ts || typeof parsed?.payload === 'undefined') return null
-    return { ts, payload: parsed.payload as T }
-  } catch (e) {
-    return null
-  }
-}
-
-async function writeSwrEnvelope<T>(cacheKey: string, payload: T, staleMs: number) {
-  const redis = getRedis()
-  try {
-    const ttlSeconds = Math.max(1, Math.ceil(staleMs / 1000))
-    await redis.set(cacheKey, JSON.stringify({ ts: Date.now(), payload }), { EX: ttlSeconds })
-  } catch (e) {
-    // ignore redis cache write errors
-  }
-}
-
-async function tryAcquireSwrLock(lockKey: string) {
-  const redis = getRedis()
-  const token = `${process.pid}:${Date.now()}:${Math.random().toString(36).slice(2)}`
-  try {
-    const result = await redis.set(lockKey, token, {
-      NX: true,
-      EX: ANALYTICS_RESPONSE_SWR_LOCK_TTL_SECONDS,
-    })
-    return result === 'OK' ? token : null
-  } catch (e) {
-    return null
-  }
-}
-
-async function releaseSwrLock(lockKey: string, token: string | null) {
-  if (!token) return
-  const redis = getRedis()
-  try {
-    const current = await redis.get(lockKey)
-    if (current === token) {
-      await redis.del(lockKey)
-    }
-  } catch (e) {
-    // rely on lock TTL when release fails
-  }
-}
-
-async function waitForSwrEnvelope<T>(cacheKey: string, timeoutMs = ANALYTICS_RESPONSE_SWR_WAIT_MS) {
-  const startedAt = Date.now()
-  while ((Date.now() - startedAt) < timeoutMs) {
-    const cached = await readSwrEnvelope<T>(cacheKey)
-    if (cached) return cached
-    await new Promise((resolve) => setTimeout(resolve, 150))
-  }
-  return null
-}
-
-async function getSwrPayload<T>(
-  cacheKey: string,
-  build: () => Promise<T>,
-  freshMs: number,
-  staleMs: number
-): Promise<T> {
-  const now = Date.now()
-  const lockKey = buildAnalyticsResponseSwrLockKey(cacheKey)
-  const cached = await readSwrEnvelope<T>(cacheKey)
-
-  const refreshInBackground = async () => {
-    let token: string | null = null
-    try {
-      token = await tryAcquireSwrLock(lockKey)
-      if (!token) return
-      const payload = await build()
-      await writeSwrEnvelope(cacheKey, payload, staleMs)
-    } catch (e) {
-      // ignore background refresh errors; stale payload is still served
-    } finally {
-      await releaseSwrLock(lockKey, token)
-    }
-  }
-
-  if (cached) {
-    const age = now - cached.ts
-    if (age <= freshMs) return cached.payload
-    if (age <= staleMs) {
-      void refreshInBackground()
-      return cached.payload
-    }
-  }
-
-  let token: string | null = await tryAcquireSwrLock(lockKey)
-  if (token) {
-    try {
-      const payload = await build()
-      await writeSwrEnvelope(cacheKey, payload, staleMs)
-      return payload
-    } finally {
-      await releaseSwrLock(lockKey, token)
-    }
-  }
-
-  if (cached) {
-    const age = now - cached.ts
-    if (age <= staleMs) return cached.payload
-  }
-
-  const warmed = await waitForSwrEnvelope<T>(cacheKey)
-  if (warmed) return warmed.payload
-
-  token = await tryAcquireSwrLock(lockKey)
-  if (token) {
-    try {
-      const payload = await build()
-      await writeSwrEnvelope(cacheKey, payload, staleMs)
-      return payload
-    } finally {
-      await releaseSwrLock(lockKey, token)
-    }
-  }
-
-  const fallback = await readSwrEnvelope<T>(cacheKey)
-  if (fallback) return fallback.payload
-
-  return await build()
+function buildTokensHeavySwrKey(req: any) {
+  // Page-agnostic key: the heavy aggregation (full sorted token list) does not
+  // depend on page/limit, so all pages of the same view share one build.
+  const network = req.app.get('network')
+  const window = getWindow(req.query.window)
+  const sort = String(req.query.sort || 'score').toLowerCase()
+  const order = String(req.query.order || 'desc').toLowerCase()
+  const search = String(req.query.search || '').toLowerCase()
+  const hasLogo = String(req.query.hasLogo || '').toLowerCase()
+  return `analytics_v3_swr|tokens_heavy|${network?.name || 'unknown'}|window:${window.label}|sort:${sort}|order:${order}|search:${search}|hasLogo:${hasLogo}`
 }
 
 function parseSearchTerms(input: any) {
@@ -376,6 +266,8 @@ async function getLogoUrl(network: any, token: any, protonRegistryToken: ProtonT
   const tokenId = String(token.id || '')
   const symbol = String(token.symbol || '').toLowerCase()
   const contract = String(token.contract || '')
+
+  if (isSuppressedTokenLogo(network.name, symbol, contract)) return null
 
   const local = getLocalLogoUrl(network.name, tokenId, symbol, contract)
   if (local) return local
@@ -522,9 +414,10 @@ async function waitForPlatformBalancesFromRedis(redisKey: string, timeoutMs = PL
   return null
 }
 
+// One cache per network for every route, so it is always built from every token:
+// a caller's filtered list (a search) would leave the other tokens without their balances.
 async function getPlatformBalancesCached(
   network: any,
-  tokens: any[],
   options: { priceField?: 'safe_usd_price' | 'usd_price' } = {}
 ) {
   const priceField = options.priceField === 'usd_price' ? 'usd_price' : 'safe_usd_price'
@@ -539,6 +432,7 @@ async function getPlatformBalancesCached(
 
   const refreshAndPersist = async () => {
     const fetchedAt = Date.now()
+    const tokens = (await getTokens(network.name)) || []
     const data = await fetchPlatformBalances(network, tokens, { priceField })
     platformBalancesCache.set(key, {
       expiresAt: fetchedAt + PLATFORM_BALANCES_CACHE_MS,
@@ -688,8 +582,11 @@ async function getFundamental(network: any, token: any, protonRegistryToken: Pro
 
   const protonToken = protonRegistryToken || await getProtonTokenRegistryEntry(network, symbol, contract)
   const protonFundamental = buildFundamentalFromProton(protonToken)
-
-  return mergeFundamental(base, protonFundamental)
+  const fundamental = mergeFundamental(base, protonFundamental)
+  if (fundamental && isSuppressedTokenLogo(network.name, symbol, contract)) {
+    return { ...fundamental, iconurl: null }
+  }
+  return fundamental
 }
 
 function pickPoolVolumes(pool: any, window: string) {
@@ -737,21 +634,22 @@ function computeInverseChangePercent(changePercent: number) {
   return Number.isFinite(inverted) ? Number(inverted.toFixed(2)) : null
 }
 
+function deepestPool(pools: any[]) {
+  return pools.reduce((best, p) => (!best || safeNumber(p.tvlUSD) > safeNumber(best.tvlUSD) ? p : best), null)
+}
+
+// The pool a token's 24h change is read from: its deepest pool against the system token,
+// or against the USD token for the system token itself. The USD token has no change of its own.
 function pickPoolForToken(poolsByToken: Map<string, any[]>, tokenId: string, baseTokenId: string | null, usdTokenId: string | null) {
   const pools = poolsByToken.get(tokenId) || []
-  if (pools.length === 0) return null
+  if (pools.length === 0 || tokenId === usdTokenId) return null
 
-  if (baseTokenId) {
-    const pool = pools.find((p) => p.tokenA.id === baseTokenId || p.tokenB.id === baseTokenId)
-    if (pool) return pool
-  }
+  const counterpartId = tokenId === baseTokenId ? usdTokenId : baseTokenId
+  const withCounterpart = counterpartId
+    ? pools.filter((p) => p.tokenA.id === counterpartId || p.tokenB.id === counterpartId)
+    : []
 
-  if (usdTokenId) {
-    const pool = pools.find((p) => p.tokenA.id === usdTokenId || p.tokenB.id === usdTokenId)
-    if (pool) return pool
-  }
-
-  return pools.slice().sort((a, b) => safeNumber(b.tvlUSD) - safeNumber(a.tvlUSD))[0] || null
+  return deepestPool(withCounterpart.length ? withCounterpart : pools)
 }
 
 function computeTokenPriceChange24(pool: any, tokenId: string) {
@@ -928,7 +826,8 @@ async function buildOrderbookDepth(chain: string, market: any, priceMap: Map<str
     const basePrice = safeNumber(priceMap.get(baseId), 0)
     const lastPrice = safeNumber(market?.last_price, 0)
     if (basePrice > 0 && lastPrice > 0) {
-      quotePrice = basePrice / lastPrice
+      // last_price is base per quote
+      quotePrice = basePrice * lastPrice
     }
   }
 
@@ -1152,8 +1051,9 @@ function calcIncentiveApr(incentive: any, pool: any, tokensMap: Map<string, Toke
     const stakedPercentBn = (BigInt(incentive.totalStakingWeight || 0) * BigInt(100) * BigInt(1000)) / absoluteTotalStaked
     const stakedPercent = Number(stakedPercentBn) / 1000
 
+    // Below a dollar staked the APR means nothing and would top every APR sort.
     const tvlUSD = safeNumber(pool.tvlUSD) * (stakedPercent / 100)
-    const effectiveTvlUSD = tvlUSD > 0 ? tvlUSD : MIN_STAKED_TVL_USD
+    if (tvlUSD < MIN_STAKED_TVL_USD) return null
 
     const rewardPerDay = safeNumber(incentive.rewardPerDay)
     const rewardSymbol = incentive?.reward?.symbol?.symbol ?? incentive?.reward?.symbol
@@ -1163,7 +1063,7 @@ function calcIncentiveApr(incentive: any, pool: any, tokensMap: Map<string, Toke
     const rewardTokenPrice = getSafeUsdPrice(rewardToken)
     const dayRewardInUSD = rewardPerDay * rewardTokenPrice
 
-    const apr = (dayRewardInUSD / effectiveTvlUSD) * 365 * 100
+    const apr = (dayRewardInUSD / tvlUSD) * 365 * 100
     return Number.isFinite(apr) ? Number(apr.toFixed(2)) : 0
   } catch (e) {
     return null
@@ -1209,7 +1109,8 @@ function toMarketCard(market: any, window: string, priceMap: Map<string, number>
   const lastPrice = safeNumber(market.last_price)
   const ask = safeNumber(market.ask)
   const bid = safeNumber(market.bid)
-  const spread = lastPrice > 0 ? ((ask - bid) / lastPrice) * 100 : null
+  // Only with both sides of the book: an empty side is stored as 0.
+  const spread = bid > 0 && ask > 0 ? ((ask - bid) / ((ask + bid) / 2)) * 100 : null
 
   return {
     id: market.id,
@@ -1454,9 +1355,9 @@ analytics.get('/overview', cacheSeconds(OVERVIEW_CACHE_SECONDS, (req, res) => {
       const topTokenIdSet = new Set(topTokenIds)
       const topTokenPools = pools.filter((p) => topTokenIdSet.has(p?.tokenA?.id) || topTokenIdSet.has(p?.tokenB?.id))
       const topTokenMarkets = markets.filter((m) => topTokenIdSet.has(m?.base_token?.id) || topTokenIdSet.has(m?.quote_token?.id))
-      const [holdersStats, { tokenTvlMap }, tokenTxStats] = await Promise.all([
+      const [holdersStats, { tokenTvlMap }, tokenTxStats, lockedByToken] = await Promise.all([
         loadTokenHoldersStats(network.name, topTokenIds),
-        getPlatformBalancesCached(network, tokens),
+        getPlatformBalancesCached(network),
         buildTokenTxStats(
           network.name,
           topTokensRaw,
@@ -1465,6 +1366,7 @@ analytics.get('/overview', cacheSeconds(OVERVIEW_CACHE_SECONDS, (req, res) => {
           window.since,
           { restrictToProvidedSources: true }
         ),
+        getLockedLiquidityByToken(network.name),
       ])
       const tokenStats = buildTokenStats(topTokensRaw, topTokenPools, topTokenMarkets, window.label, tokenTvlMap, priceMap)
 
@@ -1532,6 +1434,8 @@ analytics.get('/overview', cacheSeconds(OVERVIEW_CACHE_SECONDS, (req, res) => {
 
           const tokenPool = pickPoolForToken(poolsByToken, t.id, baseTokenId, usdTokenId)
           const priceChange24h = computeTokenPriceChange24(tokenPool, t.id)
+          const tvl = safeNumber(stats.tvlUSD)
+          const locked = buildLockedLiquidityCard(lockedByToken.get(t.id), priceMap.get(t.id) || 0, tvl)
 
           return {
             id: t.id,
@@ -1542,7 +1446,7 @@ analytics.get('/overview', cacheSeconds(OVERVIEW_CACHE_SECONDS, (req, res) => {
             logo: logoUrl,
             logoUrl,
             price: { usd: safeNumber(t.usd_price), change24h: priceChange24h },
-            liquidity: { tvl: safeNumber(stats.tvlUSD) },
+            liquidity: { tvl, locked },
             volume: { swap: volumeSwap, spot: volumeSpot, total: volumeSwap + volumeSpot },
             pairs: { pools: stats.poolsCount || 0, spots: stats.spotPairsCount || 0 },
             createdAt: firstSeenAt,
@@ -1558,35 +1462,16 @@ analytics.get('/overview', cacheSeconds(OVERVIEW_CACHE_SECONDS, (req, res) => {
           }
         }))
 
-      const resolution = window.ms ? Math.max(Math.floor(window.ms / 30), 60 * 60 * 1000) : 24 * 60 * 60 * 1000
       const $match = {
         chain: network.name,
         ...(window.since ? { time: { $gte: window.since } } : {}),
       }
 
-      const $group = {
-        _id: {
-          $toDate: {
-            $subtract: [
-              { $toLong: '$time' },
-              { $mod: [{ $toLong: '$time' }, resolution] },
-            ],
-          },
-        },
-        totalValueLocked: { $last: '$totalValueLocked' },
-        swapTradingVolume: { $sum: '$swapTradingVolume' },
-        spotTradingVolume: { $sum: '$spotTradingVolume' },
-        swapFees: { $sum: '$swapFees' },
-        spotFees: { $sum: '$spotFees' },
-      }
+      const chartStep = window.ms ? Math.max(Math.floor(window.ms / 30), RESOLUTION_MS['1h']) : RESOLUTION_MS['1d']
+      const chartFrom = window.since ?? await firstGlobalStatsHour(network)
 
-      const [chart, statsRows] = await Promise.all([
-        GlobalStats.aggregate([
-          { $match },
-          { $sort: { time: 1 } },
-          { $group },
-          { $sort: { _id: 1 } },
-        ]),
+      const [chartPoints, statsRows] = await Promise.all([
+        chartFrom ? buildGlobalChartItems(network, chartFrom, chartStep) : [],
         GlobalStats.aggregate([
           { $match },
           { $sort: { time: 1 } },
@@ -1609,26 +1494,6 @@ analytics.get('/overview', cacheSeconds(OVERVIEW_CACHE_SECONDS, (req, res) => {
       ])
       const [stats] = statsRows
 
-      const chartPoints = chart.map((i) => {
-        const swapVolume = safeNumber(i.swapTradingVolume)
-        const spotVolume = safeNumber(i.spotTradingVolume)
-        const swapFees = safeNumber(i.swapFees)
-        const spotFees = safeNumber(i.spotFees)
-        const volume = swapVolume + spotVolume
-        const fees = swapFees + spotFees
-
-        return {
-          t: i._id,
-          tvl: safeNumber(i.totalValueLocked),
-          volume,
-          fees,
-          swapVolume,
-          spotVolume,
-          swapFees,
-          spotFees,
-        }
-      })
-
       return {
         meta: buildMeta(network, window.label),
         stats: {
@@ -1646,13 +1511,7 @@ analytics.get('/overview', cacheSeconds(OVERVIEW_CACHE_SECONDS, (req, res) => {
           spotPairsTotal: safeNumber(stats?.totalSpotPairs),
         },
         charts: {
-          tvl: chartPoints.map((i) => ({ t: i.t, v: i.tvl })),
-          volume: chartPoints.map((i) => ({ t: i.t, v: i.volume })),
-          fees: chartPoints.map((i) => ({ t: i.t, v: i.fees })),
-          swapVolume: chartPoints.map((i) => ({ t: i.t, v: i.swapVolume })),
-          spotVolume: chartPoints.map((i) => ({ t: i.t, v: i.spotVolume })),
-          swapFees: chartPoints.map((i) => ({ t: i.t, v: i.swapFees })),
-          spotFees: chartPoints.map((i) => ({ t: i.t, v: i.spotFees })),
+          ...toGlobalCharts(chartPoints),
           items: chartPoints,
         },
         topPools,
@@ -1679,13 +1538,15 @@ analytics.get('/tokens', cacheSeconds(60, (req, res) => {
   const sort = String(req.query.sort || 'score').toLowerCase()
   const order = String(req.query.order || 'desc').toLowerCase()
   const dir = order === 'asc' ? 1 : -1
-  const limit = Math.min(Math.max(parseInt(String(req.query.limit || '50')), 1), 500)
-  const page = Math.max(parseInt(String(req.query.page || '1')), 1)
+  const { limit, page } = parsePagination(req.query, 50, 500)
   const start = (page - 1) * limit
 
-  const swrKey = buildAnalyticsResponseSwrKey('tokens', req)
-  const payload = await getSwrPayload(
-    swrKey,
+  // Heavy layer (SWR-cached, page-agnostic): build the full sorted token list.
+  // page=1..N all share this single build instead of re-running the aggregation
+  // per page. See buildTokensHeavySwrKey.
+  const heavyKey = buildTokensHeavySwrKey(req)
+  const heavy = await getSwrPayload(
+    heavyKey,
     async () => {
       let tokens = (await getTokens(network.name)) || []
       if (search) {
@@ -1699,9 +1560,7 @@ analytics.get('/tokens', cacheSeconds(60, (req, res) => {
       if (tokens.length === 0) {
         return {
           meta: buildMeta(network, window.label),
-          items: [],
-          page: 1,
-          limit,
+          filtered: [],
           total: 0,
         }
       }
@@ -1724,11 +1583,12 @@ analytics.get('/tokens', cacheSeconds(60, (req, res) => {
         }
         : { chain: network.name }
 
-      const [pools, markets, tokenScores, { tokenTvlMap }] = await Promise.all([
+      const [pools, markets, tokenScores, { tokenTvlMap }, lockedByToken] = await Promise.all([
         SwapPool.find(poolsQuery).lean(),
         Market.find(marketsQuery).lean(),
         loadTokenScores(network.name),
-        getPlatformBalancesCached(network, tokens),
+        getPlatformBalancesCached(network),
+        getLockedLiquidityByToken(network.name),
       ])
 
       const baseTokenId = network?.baseToken ? `${network.baseToken.symbol}-${network.baseToken.contract}`.toLowerCase() : null
@@ -1778,6 +1638,8 @@ analytics.get('/tokens', cacheSeconds(60, (req, res) => {
         const volumeSpot = safeNumber(stats.spotVolumeUSD)
         const tokenPool = pickPoolForToken(poolsByToken, t.id, baseTokenId, usdTokenId)
         const priceChange24h = computeTokenPriceChange24(tokenPool, t.id)
+        const tvl = safeNumber(stats.tvlUSD)
+        const locked = buildLockedLiquidityCard(lockedByToken.get(t.id), priceMap.get(t.id) || 0, tvl)
 
         return {
           id: t.id,
@@ -1788,7 +1650,7 @@ analytics.get('/tokens', cacheSeconds(60, (req, res) => {
           logo: null,
           logoUrl: null,
           price: { usd: safeNumber(t.usd_price), change24h: priceChange24h },
-          liquidity: { tvl: safeNumber(stats.tvlUSD) },
+          liquidity: { tvl, locked },
           volume: { swap: volumeSwap, spot: volumeSpot, total: volumeSwap + volumeSpot },
           pairs: { pools: stats.poolsCount || 0, spots: stats.spotPairsCount || 0 },
           createdAt: firstSeenAt,
@@ -1830,6 +1692,9 @@ analytics.get('/tokens', cacheSeconds(60, (req, res) => {
         } else if (sort === 'tvl') {
           av = a.liquidity.tvl
           bv = b.liquidity.tvl
+        } else if (sort === 'locked') {
+          av = a.liquidity.locked.usd
+          bv = b.liquidity.locked.usd
         } else if (sort === 'holders') {
           av = a.holders?.count ?? 0
           bv = b.holders?.count ?? 0
@@ -1853,81 +1718,112 @@ analytics.get('/tokens', cacheSeconds(60, (req, res) => {
         return (av - bv) * dir
       })
 
-      const pageItems = filtered.slice(start, start + limit)
-      const pageTokenIds = pageItems.map((i) => i.id).filter(Boolean)
-      const pageTokenIdSet = new Set(pageTokenIds)
-      const pageTokens = tokens.filter((t) => pageTokenIdSet.has(t.id))
-      const pagePools = pools.filter((p) => pageTokenIdSet.has(p?.tokenA?.id) || pageTokenIdSet.has(p?.tokenB?.id))
-      const pageMarkets = markets.filter((m) => pageTokenIdSet.has(m?.base_token?.id) || pageTokenIdSet.has(m?.quote_token?.id))
-
-      const [pageTxStats, pageHoldersStats] = await Promise.all([
-        needsAllTxForSort
-          ? Promise.resolve(tokenTxStatsAll)
-          : buildTokenTxStats(
-            network.name,
-            pageTokens,
-            pagePools,
-            pageMarkets,
-            window.since,
-            { restrictToProvidedSources: true }
-          ),
-        needsAllHoldersForSort
-          ? Promise.resolve(holdersStatsAll)
-          : loadTokenHoldersStats(network.name, pageTokenIds),
-      ])
-
-      const enrichedItems = await Promise.all(pageItems.map(async (item) => {
-        const token = tokensById.get(item.id)
-        const tx = pageTxStats.get(item.id) || { swapTx: 0, spotTx: 0 }
-        const holders = pageHoldersStats.get(item.id) || null
-
-        if (!token) {
-          return {
-            ...item,
-            tx: { swap: tx.swapTx, spot: tx.spotTx, total: tx.swapTx + tx.spotTx },
-            holders: holders ? {
-              count: holders.holders ?? null,
-              change1h: holders.change1h ?? null,
-              change6h: holders.change6h ?? null,
-              change24h: holders.change24h ?? null,
-              truncated: holders.truncated ?? false,
-            } : null,
-          }
-        }
-
-        const { protonRegistryToken, logoUrl } = await getTokenPresentationCached(network, token)
-        const fundamental = includeFundamental ? await getFundamental(network, token, protonRegistryToken) : null
-
-        return {
-          ...item,
-          name: token.name || protonRegistryToken?.name || null,
-          logo: logoUrl,
-          logoUrl,
-          tx: { swap: tx.swapTx, spot: tx.spotTx, total: tx.swapTx + tx.spotTx },
-          holders: holders ? {
-            count: holders.holders ?? null,
-            change1h: holders.change1h ?? null,
-            change6h: holders.change6h ?? null,
-            change24h: holders.change24h ?? null,
-            truncated: holders.truncated ?? false,
-          } : null,
-          fundamental,
-        }
-      }))
-
       return {
         meta: buildMeta(network, window.label),
-        items: enrichedItems,
-        page,
-        limit,
+        filtered,
         total: filtered.length,
       }
     },
     TOKENS_RESPONSE_SWR_FRESH_MS,
-    ANALYTICS_RESPONSE_SWR_STALE_MS
+    search ? TOKENS_SEARCH_RESPONSE_SWR_STALE_MS : ANALYTICS_RESPONSE_SWR_STALE_MS
   )
 
-  res.json(payload)
+  // Light layer (per request): slice the shared sorted list and enrich only the
+  // ~limit items of the requested page (logos, fundamentals, page-scoped tx/holders).
+  const filtered = heavy.filtered || []
+  const pageItems = filtered.slice(start, start + limit)
+  const pageTokenIds = pageItems.map((i) => i.id).filter(Boolean)
+
+  if (pageItems.length === 0) {
+    res.json({ meta: heavy.meta, items: [], page, limit, total: heavy.total })
+    return
+  }
+
+  // When sorting by tx/holders the heavy layer already baked the full stats into
+  // each item, so the page enrichment reuses them instead of recomputing.
+  const txAlreadyResolved = sort === 'tx'
+  const holdersAlreadyResolved = sort === 'holders'
+
+  // Build minimal token objects from the page items themselves. The enrichment
+  // helpers (presentation, fundamental, tx stats) only read id/symbol/contract/name,
+  // all already present on each item — so we avoid re-parsing the full
+  // token-prices blob (getTokens) on every request.
+  const pageTokens = pageItems.map((i) => ({
+    id: i.id,
+    symbol: i.symbol,
+    contract: i.contract,
+    name: i.name,
+  }))
+  const tokensById = new Map<string, any>(pageTokens.map((t) => [t.id, t]))
+
+  let pageTxStats = new Map<string, any>()
+  if (!txAlreadyResolved) {
+    const [pagePools, pageMarkets] = await Promise.all([
+      SwapPool.find({
+        chain: network.name,
+        $or: [{ 'tokenA.id': { $in: pageTokenIds } }, { 'tokenB.id': { $in: pageTokenIds } }],
+      }).lean(),
+      Market.find({
+        chain: network.name,
+        $or: [{ 'base_token.id': { $in: pageTokenIds } }, { 'quote_token.id': { $in: pageTokenIds } }],
+      }).lean(),
+    ])
+    pageTxStats = await buildTokenTxStats(
+      network.name,
+      pageTokens,
+      pagePools,
+      pageMarkets,
+      window.since,
+      { restrictToProvidedSources: true }
+    )
+  }
+
+  const pageHoldersStats = holdersAlreadyResolved
+    ? new Map<string, any>()
+    : await loadTokenHoldersStats(network.name, pageTokenIds)
+
+  const enrichedItems = await Promise.all(pageItems.map(async (item) => {
+    const token = tokensById.get(item.id)
+    const txStat = pageTxStats.get(item.id) || { swapTx: 0, spotTx: 0 }
+    const tx = txAlreadyResolved
+      ? item.tx
+      : { swap: txStat.swapTx, spot: txStat.spotTx, total: txStat.swapTx + txStat.spotTx }
+    const holdersStat = holdersAlreadyResolved ? null : (pageHoldersStats.get(item.id) || null)
+    const holders = holdersAlreadyResolved
+      ? item.holders
+      : (holdersStat ? {
+        count: holdersStat.holders ?? null,
+        change1h: holdersStat.change1h ?? null,
+        change6h: holdersStat.change6h ?? null,
+        change24h: holdersStat.change24h ?? null,
+        truncated: holdersStat.truncated ?? false,
+      } : null)
+
+    if (!token) {
+      return { ...item, tx, holders }
+    }
+
+    const { protonRegistryToken, logoUrl } = await getTokenPresentationCached(network, token)
+    const fundamental = includeFundamental ? await getFundamental(network, token, protonRegistryToken) : null
+
+    return {
+      ...item,
+      name: token.name || protonRegistryToken?.name || null,
+      logo: logoUrl,
+      logoUrl,
+      tx,
+      holders,
+      fundamental,
+    }
+  }))
+
+  res.json({
+    meta: heavy.meta,
+    items: enrichedItems,
+    page,
+    limit,
+    total: heavy.total,
+  })
 })
 
 analytics.get('/tokens/:id', cacheSeconds(60, (req, res) => {
@@ -1942,14 +1838,22 @@ analytics.get('/tokens/:id', cacheSeconds(60, (req, res) => {
   const tokenId = String(req.params.id || '').toLowerCase()
 
   const tokens = (await getTokens(network.name)) || []
-  const token = tokens.find((t) => String(t.id).toLowerCase() === tokenId)
-
-  if (!token) return res.status(404).send('Token is not found')
+  let token = tokens.find((t) => String(t.id).toLowerCase() === tokenId)
 
   const [pools, rawMarkets] = await Promise.all([
-    SwapPool.find({ chain: network.name, $or: [{ 'tokenA.id': token.id }, { 'tokenB.id': token.id }] }).lean(),
-    Market.find({ chain: network.name, $or: [{ 'base_token.id': token.id }, { 'quote_token.id': token.id }] }).lean(),
+    SwapPool.find({ chain: network.name, $or: [{ 'tokenA.id': tokenId }, { 'tokenB.id': tokenId }] }).lean(),
+    Market.find({ chain: network.name, $or: [{ 'base_token.id': tokenId }, { 'quote_token.id': tokenId }] }).lean(),
   ])
+
+  // Token just created and not yet in the 5-minute `{chain}_token_prices` cache: build its
+  // analytics on the fly from pools/markets (already real-time in Mongo) and warm the cache.
+  if (!token) {
+    token = await buildOnDemandToken(network, tokenId, pools, rawMarkets)
+    if (!token) return res.status(404).send('Token is not found')
+    tokens.push(token)
+    upsertTokenPrice(network.name, token).catch((e) =>
+      console.error('upsertTokenPrice failed', tokenId, e?.message || e))
+  }
   let markets = rawMarkets
   if (hideScam) {
     const { scam_contracts, scam_tokens } = await getScamLists(network)
@@ -1966,12 +1870,13 @@ analytics.get('/tokens/:id', cacheSeconds(60, (req, res) => {
   const tokenPool = pickPoolForToken(new Map([[token.id, pools]]), token.id, baseTokenId, usdTokenId)
   const priceChange24h = computeTokenPriceChange24(tokenPool, token.id)
   const rawPriceMap = new Map<string, number>(tokens.map((t) => [t.id, getRawUsdPrice(t)]))
-  const [{ tokenTvlMap }, tokenScores, tokenTxStats, holdersStats, protonRegistryToken] = await Promise.all([
-    getPlatformBalancesCached(network, tokens, { priceField: 'usd_price' }),
+  const [{ tokenTvlMap }, tokenScores, tokenTxStats, holdersStats, protonRegistryToken, lockedByToken] = await Promise.all([
+    getPlatformBalancesCached(network, { priceField: 'usd_price' }),
     loadTokenScores(network.name),
     buildTokenTxStats(network.name, [token], pools, markets, window.since, { restrictToProvidedSources: true }),
     loadTokenHoldersStats(network.name, [token.id]),
     getProtonTokenRegistryEntry(network, token.symbol, token.contract),
+    getLockedLiquidityByToken(network.name),
   ])
   const tokenStats = buildTokenStats(
     [token],
@@ -1990,6 +1895,9 @@ analytics.get('/tokens/:id', cacheSeconds(60, (req, res) => {
     getFundamental(network, token, protonRegistryToken),
     getLogoUrl(network, token, protonRegistryToken),
   ])
+
+  const tokenTvl = safeNumber(tokenStats?.tvlUSD)
+  const locked = buildLockedLiquidityCard(lockedByToken.get(token.id), rawPriceMap.get(token.id) || 0, tokenTvl)
 
   const marketTxStats = includeTx ? await buildMarketTxStats(network.name, markets.map((m) => m.id), window.since) : new Map()
 
@@ -2014,7 +1922,7 @@ analytics.get('/tokens/:id', cacheSeconds(60, (req, res) => {
       logo: logoUrl,
       logoUrl,
       price: { usd: safeNumber(token.usd_price), change24h: priceChange24h },
-      liquidity: { tvl: safeNumber(tokenStats?.tvlUSD) },
+      liquidity: { tvl: tokenTvl, locked },
       volume: {
         swap: safeNumber(tokenStats?.swapVolumeUSD),
         spot: safeNumber(tokenStats?.spotVolumeUSD),
@@ -2114,6 +2022,21 @@ analytics.get('/tokens/:id/spot-pairs', cacheSeconds(60, (req, res) => {
   })
 })
 
+analytics.get('/tokens/:id/holders', cacheSeconds(300, (req, res) => {
+  return req.originalUrl + '|' + req.app.get('network').name
+}), async (req, res) => {
+  const network: Network = req.app.get('network')
+  const tokenId = String(req.params.id || '').toLowerCase()
+
+  if (!network.lightapi) return res.status(404).send('Token holders are not available on this chain')
+
+  const tokens = (await getTokens(network.name)) || []
+  const token = tokens.find((t) => t.id === tokenId)
+  if (!token) return res.status(404).send('Token is not found')
+
+  res.json(await buildHolderDistribution(network, token))
+})
+
 analytics.get('/pools', cacheSeconds(60, (req, res) => {
   return req.originalUrl + '|' + req.app.get('network').name
 }), async (req, res) => {
@@ -2124,11 +2047,17 @@ analytics.get('/pools', cacheSeconds(60, (req, res) => {
   const includeTx = includes.has('tx')
   const hideScam = String(req.query.hide_scam || '').toLowerCase() === 'true'
   const search = String(req.query.search || '').toLowerCase().trim()
+  const account = String(req.query.account || '').trim()
   const sort = String(req.query.sort || 'volume').toLowerCase()
   const order = String(req.query.order || 'desc').toLowerCase()
   const dir = order === 'asc' ? 1 : -1
 
   let pools = await SwapPool.find({ chain: network.name }).lean()
+
+  if (account) {
+    const accountPoolIds = await getAccountPoolIds(network.name, account)
+    pools = pools.filter((p) => accountPoolIds.has(Number(p.id)))
+  }
 
   if (hideScam) {
     const { scam_contracts, scam_tokens } = await getScamLists(network)
@@ -2184,8 +2113,7 @@ analytics.get('/pools', cacheSeconds(60, (req, res) => {
     return (av - bv) * dir
   })
 
-  const limit = Math.min(Math.max(parseInt(String(req.query.limit || '50')), 1), 500)
-  const page = Math.max(parseInt(String(req.query.page || '1')), 1)
+  const { limit, page } = parsePagination(req.query, 50, 500)
   const start = (page - 1) * limit
 
   const pagePools = pools.slice(start, start + limit)
@@ -2309,8 +2237,7 @@ analytics.get('/farms', cacheSeconds(60, (req, res) => {
     return (av - bv) * dir
   })
 
-  const limit = Math.min(Math.max(parseInt(String(req.query.limit || '50')), 1), 500)
-  const page = Math.max(parseInt(String(req.query.page || '1')), 1)
+  const { limit, page } = parsePagination(req.query, 50, 500)
   const start = (page - 1) * limit
 
   res.json({
@@ -2412,8 +2339,7 @@ analytics.get('/spot-pairs', cacheSeconds(60, (req, res) => {
     return (av - bv) * dir
   })
 
-  const limit = Math.min(Math.max(parseInt(String(req.query.limit || '50')), 1), 500)
-  const page = Math.max(parseInt(String(req.query.page || '1')), 1)
+  const { limit, page } = parsePagination(req.query, 50, 500)
   const start = (page - 1) * limit
 
   const pageMarkets = markets.slice(start, start + limit)
@@ -2473,75 +2399,99 @@ analytics.get('/spot-pairs/:id', cacheSeconds(60, (req, res) => {
   })
 })
 
-analytics.get('/global/charts', cacheSeconds(120, (req, res) => {
-  return req.originalUrl + '|' + req.app.get('network').name
-}), async (req, res) => {
-  const network: Network = req.app.get('network')
-  const window = getWindow(req.query.window)
-  const resolution = getResolution(req.query.resolution)
+// GlobalStats from `from` to now in `step` buckets with no holes: TVL as it stood at the
+// end of each bucket, volume and fees summed over it.
+async function buildGlobalChartItems(network: Network, from: Date, step: number) {
+  const range = chartRange(from, new Date(), step)
+  // Rows are stamped with the end of their hour: the first hour of the range ends at start + 1h.
+  const rangeOpen = new Date(range.start)
 
-  const $match = {
-    chain: network.name,
-    ...(window.since ? { time: { $gte: window.since } } : {}),
-  }
-
-  const $group = {
-    _id: {
-      $toDate: {
-        $subtract: [
-          { $toLong: '$time' },
-          { $mod: [{ $toLong: '$time' }, resolution] },
-        ],
+  const [rows, seed] = await Promise.all([
+    GlobalStats.aggregate([
+      { $match: { chain: network.name, time: { $gt: rangeOpen } } },
+      { $sort: { time: 1 } },
+      {
+        $group: {
+          _id: mongoBucketStart(step, GLOBAL_STATS_HOUR_START),
+          totalValueLocked: { $last: '$totalValueLocked' },
+          swapTradingVolume: { $sum: '$swapTradingVolume' },
+          spotTradingVolume: { $sum: '$spotTradingVolume' },
+          swapFees: { $sum: '$swapFees' },
+          spotFees: { $sum: '$spotFees' },
+        },
       },
-    },
-    totalValueLocked: { $last: '$totalValueLocked' },
-    swapTradingVolume: { $sum: '$swapTradingVolume' },
-    spotTradingVolume: { $sum: '$spotTradingVolume' },
-    swapFees: { $sum: '$swapFees' },
-    spotFees: { $sum: '$spotFees' },
-  }
-
-  const rows = await GlobalStats.aggregate([
-    { $match },
-    { $sort: { time: 1 } },
-    { $group },
-    { $sort: { _id: 1 } },
+    ]),
+    // TVL as it stood when the range opens, for the buckets before its first snapshot.
+    GlobalStats.findOne({ chain: network.name, time: { $lte: rangeOpen } })
+      .sort({ time: -1 }).select('totalValueLocked').lean(),
   ])
 
-  const items = rows.map((i) => {
-    const tvl = safeNumber(i.totalValueLocked)
+  const series = fillSeries({
+    rows,
+    start: range.start,
+    end: range.end,
+    step,
+    levels: ['totalValueLocked'],
+    flows: ['swapTradingVolume', 'spotTradingVolume', 'swapFees', 'spotFees'],
+    seed,
+  })
+
+  return series.map((i) => {
     const swapVolume = safeNumber(i.swapTradingVolume)
     const spotVolume = safeNumber(i.spotTradingVolume)
     const swapFees = safeNumber(i.swapFees)
     const spotFees = safeNumber(i.spotFees)
-    const volume = swapVolume + spotVolume
-    const fees = swapFees + spotFees
 
     return {
-      t: i._id,
-      tvl,
-      volume,
-      fees,
+      t: i.t,
+      tvl: safeNumber(i.totalValueLocked),
+      volume: swapVolume + spotVolume,
+      fees: swapFees + spotFees,
       swapVolume,
       spotVolume,
       swapFees,
       spotFees,
     }
   })
+}
 
-  res.json({
-    meta: buildMeta(network, window.label),
-    charts: {
-      tvl: items.map((i) => ({ t: i.t, v: i.tvl })),
-      volume: items.map((i) => ({ t: i.t, v: i.volume })),
-      fees: items.map((i) => ({ t: i.t, v: i.fees })),
-      swapVolume: items.map((i) => ({ t: i.t, v: i.swapVolume })),
-      spotVolume: items.map((i) => ({ t: i.t, v: i.spotVolume })),
-      swapFees: items.map((i) => ({ t: i.t, v: i.swapFees })),
-      spotFees: items.map((i) => ({ t: i.t, v: i.spotFees })),
-    },
-    items,
-  })
+type GlobalChartItem = Awaited<ReturnType<typeof buildGlobalChartItems>>[number]
+
+function toGlobalCharts(items: GlobalChartItem[]) {
+  return {
+    tvl: items.map((i) => ({ t: i.t, v: i.tvl })),
+    volume: items.map((i) => ({ t: i.t, v: i.volume })),
+    fees: items.map((i) => ({ t: i.t, v: i.fees })),
+    swapVolume: items.map((i) => ({ t: i.t, v: i.swapVolume })),
+    spotVolume: items.map((i) => ({ t: i.t, v: i.spotVolume })),
+    swapFees: items.map((i) => ({ t: i.t, v: i.swapFees })),
+    spotFees: items.map((i) => ({ t: i.t, v: i.spotFees })),
+  }
+}
+
+// The hour the first snapshot covers, where 'all' starts.
+async function firstGlobalStatsHour(network: Network) {
+  const first = await GlobalStats.findOne({ chain: network.name }).sort({ time: 1 }).select('time').lean()
+  return first ? new Date(first.time.getTime() - RESOLUTION_MS['1h']) : null
+}
+
+analytics.get('/global/charts', cacheSeconds(120, (req, res) => {
+  return req.originalUrl + '|' + req.app.get('network').name
+}), async (req, res) => {
+  const network: Network = req.app.get('network')
+  const window = getWindow(req.query.window)
+  const step = getResolution(req.query.resolution)
+
+  const from = window.since ?? await firstGlobalStatsHour(network)
+  if (!from) return res.json({ meta: buildMeta(network, window.label), charts: toGlobalCharts([]), items: [] })
+
+  const range = chartRange(from, new Date(), step)
+  if (range.points > MAX_CHART_POINTS) {
+    return res.status(400).send(`${range.points} points is too many, use a coarser resolution`)
+  }
+
+  const items = await buildGlobalChartItems(network, from, step)
+  res.json({ meta: buildMeta(network, window.label), charts: toGlobalCharts(items), items })
 })
 
 analytics.get('/pools/:id/charts', cacheSeconds(120, (req, res) => {
@@ -2571,47 +2521,64 @@ analytics.get('/pools/:id/charts', cacheSeconds(120, (req, res) => {
   const pool = await SwapPool.findOne({ chain: network.name, id }).lean()
   if (!pool) return res.status(404).send('Pool is not found')
 
-  const $match: any = {
-    chain: network.name,
-    pool: id,
+  // A pool's points start with its first trade; 'all' and an open-ended range start there.
+  const first = (hasCustomRange ? from : window.since)
+    ? null
+    : await SwapChartPoint.findOne({ chain: network.name, pool: id }).sort({ time: 1 }).select('time').lean()
+  const since = (hasCustomRange ? from : window.since) ?? first?.time
+  const until = to && to < new Date() ? to : new Date()
+
+  const emptyCharts = { tvl: [], volume: [], fees: [] }
+  const feeRate = getPoolLpFeeRate(pool)
+  const meta = buildMeta(network, hasCustomRange ? 'custom' : window.label)
+  if (!since || since > until) return res.json({ meta, poolId: id, feeRate, charts: emptyCharts, items: [] })
+
+  const range = chartRange(since, until, resolution)
+  if (range.points > MAX_CHART_POINTS) {
+    return res.status(400).send(`${range.points} points is too many, use a coarser resolution`)
   }
 
-  const since = hasCustomRange ? from : window.since
-  if (since || to) {
-    $match.time = {}
-    if (since) $match.time.$gte = since
-    if (to) $match.time.$lte = to
-  }
-
-  const rows = await SwapChartPoint.aggregate([
-    { $match },
-    { $sort: { time: 1 } },
-    {
-      $group: {
-        _id: {
-          $toDate: {
-            $subtract: [
-              { $toLong: '$time' },
-              { $mod: [{ $toLong: '$time' }, resolution] },
-            ],
-          },
+  const [rows, seed] = await Promise.all([
+    SwapChartPoint.aggregate([
+      {
+        $match: {
+          chain: network.name,
+          pool: id,
+          time: { $gte: new Date(range.start), $lte: until },
         },
-        usdReserveA: { $last: '$usdReserveA' },
-        usdReserveB: { $last: '$usdReserveB' },
-        volumeUSD: { $sum: '$volumeUSD' },
       },
-    },
-    { $sort: { _id: 1 } },
+      { $sort: { time: 1 } },
+      {
+        $group: {
+          _id: mongoBucketStart(resolution),
+          usdReserveA: { $last: '$usdReserveA' },
+          usdReserveB: { $last: '$usdReserveB' },
+          volumeUSD: { $sum: '$volumeUSD' },
+        },
+      },
+    ]),
+    // Reserves as they stood when the range opens: a quiet pool still holds its liquidity.
+    SwapChartPoint.findOne({ chain: network.name, pool: id, time: { $lt: new Date(range.start) } })
+      .sort({ time: -1 }).select('usdReserveA usdReserveB').lean(),
   ])
 
-  const feeRate = getPoolLpFeeRate(pool)
-  const items = rows.map((row) => {
-    const tvl = safeNumber(row.usdReserveA) + safeNumber(row.usdReserveB)
-    const volume = normalizeSwapChartVolumeUSD(row.volumeUSD)
+  const series = fillSeries({
+    rows,
+    start: range.start,
+    end: range.end,
+    step: resolution,
+    levels: ['usdReserveA', 'usdReserveB'],
+    flows: ['volumeUSD'],
+    seed,
+  })
+
+  const items = series.map((point) => {
+    const tvl = safeNumber(point.usdReserveA) + safeNumber(point.usdReserveB)
+    const volume = normalizeSwapChartVolumeUSD(point.volumeUSD)
     const fees = volume * feeRate
 
     return {
-      t: row._id,
+      t: point.t,
       tvl: Number(tvl.toFixed(8)),
       volume: Number(volume.toFixed(8)),
       fees: Number(fees.toFixed(8)),
@@ -2619,7 +2586,7 @@ analytics.get('/pools/:id/charts', cacheSeconds(120, (req, res) => {
   })
 
   res.json({
-    meta: buildMeta(network, hasCustomRange ? 'custom' : window.label),
+    meta,
     poolId: id,
     feeRate,
     charts: {
@@ -2644,6 +2611,7 @@ analytics.get('/pools/:id/candles', cacheSeconds(120, (req, res) => {
 
   const from = req.query.from ? new Date(Number(req.query.from)) : null
   const to = req.query.to ? new Date(Number(req.query.to)) : null
+  if ((from && isNaN(from.getTime())) || (to && isNaN(to.getTime()))) return res.status(400).send('Invalid from/to, expected ms')
   const volumeField = String(req.query.volumeField || 'volumeUSD')
   const reverse = String(req.query.reverse || '').toLowerCase() === 'true'
 
@@ -2703,6 +2671,7 @@ analytics.get('/spot-pairs/:id/candles', cacheSeconds(120, (req, res) => {
 
   const from = req.query.from ? new Date(Number(req.query.from)) : null
   const to = req.query.to ? new Date(Number(req.query.to)) : null
+  if ((from && isNaN(from.getTime())) || (to && isNaN(to.getTime()))) return res.status(400).send('Invalid from/to, expected ms')
 
   const query: any = {
     chain: network.name,
@@ -2731,5 +2700,93 @@ analytics.get('/spot-pairs/:id/candles', cacheSeconds(120, (req, res) => {
     timeframe: resolutionRaw,
     frame,
     items,
+  })
+})
+
+const LP_LEADERBOARD_WINDOWS = new Set(['24h', '7d', '30d', 'all'])
+const LP_LEADERBOARD_SORTS = new Set(['claimed', 'unclaimed', 'estimated', 'total', 'tvl', 'apr', 'apr_estimated'])
+const LP_LEADERBOARD_MAX_LIMIT = 500
+
+async function readLpLeaderboardSnapshot(network: Network) {
+  const raw = await getRedis().get(getLpLeaderboardRedisKey(network.name))
+  return raw ? JSON.parse(raw) : null
+}
+
+function getLpLeaderboardSortValue(item: any, sort: string, window: string) {
+  if (sort === 'claimed') return safeNumber(item?.claimedUSD?.[window])
+  if (sort === 'unclaimed') return safeNumber(item?.unclaimedUSD)
+  if (sort === 'estimated') return safeNumber(item?.estimatedFees24hUSD)
+  if (sort === 'tvl') return safeNumber(item?.tvlUSD)
+  if (sort === 'apr' || sort === 'apr_estimated') {
+    // APR is not defined for the 'all' window, fall back to 30d.
+    const aprWindow = sort === 'apr_estimated' ? 'estimated' : (window === 'all' ? '30d' : window)
+    const apr = item?.apr?.[aprWindow]
+    // APR is never negative, so null (no TVL) sorts below every real value.
+    return apr === null || apr === undefined ? -1 : safeNumber(apr)
+  }
+  return safeNumber(item?.totalFeesUSD)
+}
+
+analytics.get('/lp-leaderboard', cacheSeconds(60, (req, res) => {
+  return req.originalUrl + '|' + req.app.get('network').name
+}), async (req, res) => {
+  const network: Network = req.app.get('network')
+
+  const snapshot = await readLpLeaderboardSnapshot(network)
+  if (!snapshot) return res.status(503).json({ error: 'LP leaderboard is not ready yet' })
+
+  const windowRaw = String(req.query.window || '30d').toLowerCase()
+  const window = LP_LEADERBOARD_WINDOWS.has(windowRaw) ? windowRaw : '30d'
+
+  const sortRaw = String(req.query.sort || 'claimed').toLowerCase()
+  const sort = LP_LEADERBOARD_SORTS.has(sortRaw) ? sortRaw : 'claimed'
+  const order = String(req.query.order || 'desc').toLowerCase() === 'asc' ? 'asc' : 'desc'
+
+  const { limit, page } = parsePagination(req.query, 100, LP_LEADERBOARD_MAX_LIMIT)
+  const search = String(req.query.search || '').trim().toLowerCase()
+
+  const direction = order === 'asc' ? 1 : -1
+  const ranked = [...(snapshot.accounts || [])]
+    .sort((a, b) => direction * (getLpLeaderboardSortValue(a, sort, window) - getLpLeaderboardSortValue(b, sort, window)))
+    .map((item, index) => ({ rank: index + 1, ...item }))
+
+  const filtered = search ? ranked.filter((item) => String(item.account).includes(search)) : ranked
+  const items = filtered.slice((page - 1) * limit, page * limit)
+
+  res.json({
+    meta: buildMeta(network, window),
+    updatedAt: snapshot.updatedAt,
+    totals: snapshot.totals,
+    sort,
+    order,
+    pagination: {
+      page,
+      limit,
+      total: filtered.length,
+    },
+    items,
+  })
+})
+
+analytics.get('/lp-leaderboard/:account', cacheSeconds(60, (req, res) => {
+  return req.originalUrl + '|' + req.app.get('network').name
+}), async (req, res) => {
+  const network: Network = req.app.get('network')
+
+  const account = normalizeAccountName(req.params.account)
+  if (!account) return res.status(400).send('Invalid account name')
+
+  const snapshot = await readLpLeaderboardSnapshot(network)
+  if (!snapshot) return res.status(503).json({ error: 'LP leaderboard is not ready yet' })
+
+  const accounts = snapshot.accounts || []
+  const index = accounts.findIndex((item: any) => item.account === account)
+  if (index === -1) return res.status(404).json({ error: 'Account is not in the leaderboard' })
+
+  res.json({
+    meta: buildMeta(network, 'all'),
+    updatedAt: snapshot.updatedAt,
+    // Rank by all-time earnings (snapshot default ordering).
+    item: { rank: index + 1, ...accounts[index] },
   })
 })

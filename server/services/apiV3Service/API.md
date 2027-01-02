@@ -77,7 +77,7 @@ Token score details are documented in [TOKEN_SCORE_V1.md](./TOKEN_SCORE_V1.md).
 Query:
 - `window` (default: `30d`)
 - `search` (symbol/contract/id)
-- `sort=score|volume|tvl|price` (default: `score`)
+- `sort=score|volume|tvl|locked|price` (default: `score`)
 - `order=asc|desc` (default: `desc`)
 - `limit` (default: `50`, max: `500`)
 - `page` (default: `1`)
@@ -141,6 +141,42 @@ Response:
 { "meta": { ... }, "items": [SpotPairCard] }
 ```
 
+### GET `/analytics/tokens/:id/holders`
+How the token's supply splits between Alcor pools, protocol contracts, exchanges and wallets, from LightAPI's top 100 holders. Cached 5 minutes. 404 when the chain has no LightAPI or the token is unknown.
+
+Each holder gets a `kind` from the chain's config:
+- `pool` — Alcor orderbook and AMM contracts
+- `protocol` — the OTC contract and `PROTOCOL_ACCOUNTS` (staking, REX, RAM, bridges, farm rewards)
+- `exchange` — `CEX_CONTRACTS` and `EXCHANGE_ACCOUNTS`
+- `burn` — `BURN_ACCOUNTS`: left out of the supply, `share: null`
+- `wallet` — everyone else
+
+Shares are percents of the live supply (issued minus burned). `topTenWalletShare` is the top 10 wallets' share of the supply held in wallets, and `verdict` is judged on it: `>= 70` `highly_concentrated`, `>= 45` `concentrated`, `>= 25` `moderate`, otherwise `well_distributed`. The chain's system token gets `verdict: null`. When the supply cannot be read, `segments`, `verdict` and `topTenWalletShare` are `null`.
+
+Response:
+```
+{
+  "supply": 4706055264.13,
+  "burned": 0,
+  "liveSupply": 4706055264.13,
+  "isSystemToken": true,
+  "verdict": null,
+  "topTenWalletShare": 46.0,
+  "segments": {
+    "pool": { "amount": 23500000, "share": 0.5 },
+    "protocol": { ... },
+    "exchange": { ... },
+    "topWallet": { ... },
+    "wallets2to10": { ... },
+    "wallets11to50": { ... },
+    "rest": { ... }
+  },
+  "holders": [
+    { "account": "waxupbitcold", "amount": 2112929273.29, "kind": "exchange", "share": 44.9 }
+  ]
+}
+```
+
 ### GET `/analytics/pools`
 AMM pool list.
 
@@ -151,6 +187,7 @@ Query:
 - `limit` (default: `50`, max: `500`)
 - `page` (default: `1`)
 - `search` (optional, token symbol/name/contract/id, supports `A/B` or space-separated terms)
+- `account` (optional, only pools where this account holds an open position)
 - `hide_scam=true|false`
 - `include=incentives` (optional)
 - `sort=apr` uses 7d annualized APR; with `include=incentives` sorts by `apr.total`, otherwise by fee APR
@@ -310,6 +347,80 @@ Response:
 { "meta": { ... }, "timeframe", "frame", "items": [ { "time", "open", "high", "low", "close", "volume" } ] }
 ```
 
+### GET `/analytics/lp-leaderboard`
+Top liquidity providers by fee earnings. Served from a precomputed snapshot
+(refreshed every ~10 minutes by the updater), returns `503` until the first snapshot is built.
+
+Notes:
+- `claimedUSD` is summed from on-chain `collect` events, USD-valued at claim time.
+  For pools where a token currently has no safe price (scam/untrusted), claims are
+  re-valued from raw token amounts with current safe prices — the untrusted side counts as $0.
+- `unclaimedUSD` is computed from current open positions (safe token prices).
+- `estimatedFees24hUSD` is a projection, not history: pool average daily volume
+  (7d volume / 7, smoother than raw 24h volume) × LP fee rate × position's share of
+  active liquidity. Out-of-range positions project $0. Window-independent.
+- `apr[window]` is pragmatic: claimed fees for the window / current TVL, annualized.
+  Not defined for `all` (null); accounts with zero TVL have `null` APR.
+  Claiming is manual and lumpy, so windowed APRs (especially `24h`) reflect the claim
+  rate, not the earning rate.
+- `apr.estimated` annualizes `estimatedFees24hUSD` / TVL — the current earning rate of
+  open positions. Prefer it as the displayed APR.
+- `window` here is one of `24h | 7d | 30d | all` (no `90d`).
+
+Query:
+- `window` (default: `30d`) — affects `claimedUSD`/`apr` sorting
+- `sort=claimed|unclaimed|estimated|total|tvl|apr|apr_estimated` (default: `claimed`)
+- `order=asc|desc` (default: `desc`)
+- `page` (default: `1`), `limit` (default: `100`, max: `500`)
+- `search` — substring filter on account name
+
+Response:
+```
+{
+  "meta": { "chain", "ts", "window", ... },
+  "updatedAt",
+  "totals": {
+    "accounts", "positions",
+    "claimedUSD": { "24h", "7d", "30d", "all" },
+    "unclaimedUSD", "estimatedFees24hUSD", "tvlUSD"
+  },
+  "sort", "order",
+  "pagination": { "page", "limit", "total" },
+  "items": [
+    {
+      "rank",
+      "account",
+      "claimedUSD": { "24h", "7d", "30d", "all" },
+      "unclaimedUSD",
+      "estimatedFees24hUSD",    // projected daily fees (see notes)
+      "totalFeesUSD",           // claimedUSD.all + unclaimedUSD
+      "tvlUSD",
+      "apr": { "24h", "7d", "30d", "estimated" },  // % or null
+      "positionsCount", "poolsCount", "collectsCount",
+      "lastCollectTime",
+      "topPools": [
+        {
+          "id", "fee",
+          "tokenA": { "id", "symbol", "contract" },
+          "tokenB": { "id", "symbol", "contract" },
+          "claimedUSD": { "24h", "7d", "30d", "all" },
+          "unclaimedUSD", "estimatedFees24hUSD", "tvlUSD", "positionsCount"
+        }
+      ]
+    }
+  ]
+}
+```
+
+### GET `/analytics/lp-leaderboard/:account`
+Single leaderboard entry for an account. `404` if the account is not in the snapshot
+(snapshot keeps the union of top-1000 accounts per each metric).
+
+Response:
+```
+{ "meta": { ... }, "updatedAt", "item": { ...same shape as leaderboard item, "rank" is by all-time earnings } }
+```
+
 ## AMM
 
 ### GET `/amm/account/:account/positions`
@@ -320,6 +431,11 @@ Single position details.
 
 ### GET `/amm/pools/:id/positions`
 Positions for pool.
+
+Query:
+- `limit` (default `200`, max `500`), `page`
+- `sort`: `totalValueUSD | totalFeesUSD | pnlUSD | poolSharePct`
+- `order`: `asc | desc` (default `desc`)
 
 ### GET `/amm/account/:account/history`
 Position history for account (mint/burn/collect), optimized for cursor pagination.
@@ -540,12 +656,27 @@ Query:
 {
   "id", "symbol", "contract", "name", "decimals", "logo",
   "price": { "usd" },
-  "liquidity": { "tvl" },
+  "liquidity": {
+    "tvl",
+    "locked": { "amount", "usd", "positions", "share", "nextUnlockAt", "lastUnlockAt" }
+  },
   "volume": { "swap", "spot", "total" },
   "pairs": { "pools", "spots" },
   "scores": { "total" }
 }
 ```
+
+`liquidity.locked` covers AMM positions locked in the swap contract (`lockpos` action): a
+locked position can't be burned, so its tokens stay in the pool until it unlocks.
+- `amount` — token units locked across every locked position holding this token
+- `usd` — `amount` valued at the same price used for `liquidity.tvl`
+- `positions` — number of locked positions
+- `share` — percent of `liquidity.tvl` that is locked
+- `nextUnlockAt` / `lastUnlockAt` — unix seconds of the earliest / latest unlock (`null` when nothing is locked)
+
+Expired locks are not counted: contract rows stay until the position is closed, so
+lock status is evaluated against current time on every read (same rule as a position's
+`isLocked`). Values refresh at most once a minute.
 
 ### PoolCard
 ```

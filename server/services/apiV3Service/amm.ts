@@ -4,11 +4,12 @@ import { Router } from 'express'
 import { cacheSeconds } from 'route-cache'
 import { Token, TickMath, TICK_SPACINGS, nearestUsableTick, tickToPrice } from '@alcorexchange/alcor-swap-sdk'
 
-import { getChainRpc, fetchAllRows } from '../../../utils/eosjs'
+import { fetchAllRows } from '../../../utils/eosjs'
+import { getChain } from '../chain'
 import { parseAssetPlain } from '../../../utils'
 import { getIncentives } from '../apiV2Service/farms'
 import { getAccountPoolPositions, getPositionStats } from '../apiV2Service/account'
-import { getRedisPosition } from '../swapV2Service/utils'
+import { getRedisPosition, getPositionLockStatus, calcPoolSharePct, calcEstimatedFeesUSD } from '../swapV2Service/utils'
 import { PositionHistory, SwapPool } from '../../models'
 import { redis } from '../../utils'
 import { sqrt } from '../../../utils/bigint'
@@ -130,43 +131,6 @@ function calcIncentiveApr(incentive, pool, tokensMap) {
   } catch (e) {
     return null
   }
-}
-
-function calcPoolSharePct(poolLiquidityValue, posLiquidityValue, inRange) {
-  if (!inRange) return 0
-
-  const poolLiquidity = bigInt(String(poolLiquidityValue ?? 0))
-  const posLiquidity = bigInt(String(posLiquidityValue ?? 0))
-  if (poolLiquidity.leq(0) || posLiquidity.leq(0)) return 0
-
-  // Percent with 6 decimals precision: 100 * 1e6 = 1e8
-  const scaled = posLiquidity.multiply(100000000).divide(poolLiquidity)
-  return scaled.toJSNumber() / 1000000
-}
-
-function getPoolVolumeUSD(pool, days) {
-  if (days === 1) return Number(pool?.volumeUSD24 ?? 0)
-  if (days === 7) return Number(pool?.volumeUSDWeek ?? 0)
-  if (days === 30) return Number(pool?.volumeUSDMonth ?? 0)
-  return Number(pool?.volumeUSD24 ?? 0)
-}
-
-function getPoolLpFeeRate(pool) {
-  const feeRate = Number(pool?.fee ?? 0) / 1000000
-  if (!Number.isFinite(feeRate) || feeRate <= 0) return 0
-  return feeRate
-}
-
-function calcEstimatedFeesUSD(pool, poolSharePct, days = 1) {
-  const volume = getPoolVolumeUSD(pool, days)
-  const lpFeeRate = getPoolLpFeeRate(pool)
-  const shareRate = Number(poolSharePct ?? 0) / 100
-
-  if (!Number.isFinite(volume) || volume <= 0) return 0
-  if (!Number.isFinite(lpFeeRate) || lpFeeRate <= 0) return 0
-  if (!Number.isFinite(shareRate) || shareRate <= 0) return 0
-
-  return Number((volume * lpFeeRate * shareRate).toFixed(4))
 }
 
 function calcEstimatedFees24hUSD(pool, poolSharePct) {
@@ -382,11 +346,20 @@ function safeNumber(value) {
 
 function buildPositionsSummary(items) {
   const totals = items.reduce((acc, item) => {
+    const totalValueUSD = safeNumber(item?.totalValueUSD)
+
     acc.estimatedFees24hUSD += safeNumber(item?.estimatedFees24hUSD)
     acc.estimatedFees7dUSD += safeNumber(item?.estimatedFees7dUSD)
-    acc.totalValueUSD += safeNumber(item?.totalValueUSD)
+    acc.totalValueUSD += totalValueUSD
     acc.totalFeesUSD += safeNumber(item?.totalFeesUSD)
     acc.pnlUSD += safeNumber(item?.pnlUSD)
+    acc.farmAprWeighted += totalValueUSD * safeNumber(item?.apr?.farm)
+
+    if (item?.inRange) {
+      acc.inRangePositions += 1
+      acc.inRangeValueUSD += totalValueUSD
+    }
+
     return acc
   }, {
     estimatedFees24hUSD: 0,
@@ -394,7 +367,19 @@ function buildPositionsSummary(items) {
     totalValueUSD: 0,
     totalFeesUSD: 0,
     pnlUSD: 0,
+    farmAprWeighted: 0,
+    inRangePositions: 0,
+    inRangeValueUSD: 0,
   })
+
+  const feeApr = calcAprFromFees(totals.estimatedFees7dUSD, totals.totalValueUSD, APR_PERIOD_DAYS)
+  const feeApr24h = calcAprFromFees(totals.estimatedFees24hUSD, totals.totalValueUSD, 1)
+  const farmApr = totals.totalValueUSD > 0
+    ? Number((totals.farmAprWeighted / totals.totalValueUSD).toFixed(2))
+    : 0
+  const inRangeValuePct = totals.totalValueUSD > 0
+    ? Number(((totals.inRangeValueUSD / totals.totalValueUSD) * 100).toFixed(2))
+    : 0
 
   return {
     positions: items.length,
@@ -403,12 +388,24 @@ function buildPositionsSummary(items) {
     totalValueUSD: Number(totals.totalValueUSD.toFixed(4)),
     totalFeesUSD: Number(totals.totalFeesUSD.toFixed(4)),
     pnlUSD: Number(totals.pnlUSD.toFixed(4)),
+    apr: {
+      periodDays: APR_PERIOD_DAYS,
+      fee: feeApr,
+      fee24h: feeApr24h,
+      farm: farmApr,
+      total: Number((feeApr + farmApr).toFixed(2)),
+    },
+    inRange: {
+      positions: totals.inRangePositions,
+      valueUSD: Number(totals.inRangeValueUSD.toFixed(4)),
+      valuePct: inRangeValuePct,
+    },
   }
 }
 
 async function loadUserStakes(network, positionIds) {
   if (!positionIds.length) return []
-  const rpc = getChainRpc(network.name)
+  const rpc = getChain(network.name).rpc()
 
   const stakingposRequests = positionIds.map((posId) =>
     fetchAllRows(rpc, {
@@ -602,6 +599,7 @@ async function buildPositionsResponse(network, positions, incentivesFilter) {
       ? feesBParsed.amount * getSafeUsdPrice(tokensMap.get(tokenB.id))
       : 0
 
+    const { lockedUntil, isLocked } = getPositionLockStatus(pos)
     const poolSharePct = calcPoolSharePct(pool.liquidity, pos.liquidity, Boolean(pos.inRange))
     const estimatedFees24hUSD = calcEstimatedFees24hUSD(pool, poolSharePct)
     const estimatedFees7dUSD = calcEstimatedFees7dUSD(pool, poolSharePct)
@@ -617,6 +615,8 @@ async function buildPositionsResponse(network, positions, incentivesFilter) {
       tickLower: hasTicks ? tickLower : null,
       tickUpper: hasTicks ? tickUpper : null,
       liquidity: pos.liquidity != null ? String(pos.liquidity) : '0',
+      lockedUntil,
+      isLocked,
       feeGrowthInsideALastX64: pos.feeGrowthInsideALastX64 != null ? String(pos.feeGrowthInsideALastX64) : null,
       feeGrowthInsideBLastX64: pos.feeGrowthInsideBLastX64 != null ? String(pos.feeGrowthInsideBLastX64) : null,
       feePct: pool.fee / 10000,
@@ -829,6 +829,14 @@ amm.get('/positions/:id/history', async (req, res) => {
   }
 })
 
+// `sort` query value (lowercased) → the response field it orders by
+const POOL_POSITION_SORT_FIELDS = {
+  totalvalueusd: 'totalValueUSD',
+  totalfeesusd: 'totalFeesUSD',
+  pnlusd: 'pnlUSD',
+  poolsharepct: 'poolSharePct',
+}
+
 amm.get('/pools/:id/positions', async (req, res) => {
   const network = req.app.get('network')
   const incentivesFilter = String(req.query?.incentives || 'active').toLowerCase()
@@ -854,18 +862,23 @@ amm.get('/pools/:id/positions', async (req, res) => {
     const tokenPrices = JSON.parse(await redis().get(`${network.name}_token_prices`) || '[]')
     const historyCache = new Map()
 
-    const positionsWithStats = await Promise.all(
-      slice.map(async (pos) => ({
-        ...pos,
-        ...(await getPositionStats(network.name, pos, tokenPrices, historyCache)),
-      }))
-    )
+    // One position the math cannot read is that position's problem, not the
+    // pool's: it is logged and left out, as the account endpoint does.
+    const positionsWithStats = (await Promise.all(
+      slice.map(async (pos) => {
+        try {
+          return { ...pos, ...(await getPositionStats(network.name, pos, tokenPrices, historyCache)) }
+        } catch (err) {
+          console.error(`Failed to get stats for position ${pos.id} in pool ${id}`, err)
+          return null
+        }
+      })
+    )).filter(Boolean)
 
     const response = await buildPositionsResponse(network, positionsWithStats, incentivesFilter)
-    if (sort === 'totalvalueusd') {
-      response.sort((a, b) => ((a?.totalValueUSD ?? 0) - (b?.totalValueUSD ?? 0)) * dir)
-    } else if (sort === 'totalfeesusd') {
-      response.sort((a, b) => ((a?.totalFeesUSD ?? 0) - (b?.totalFeesUSD ?? 0)) * dir)
+    const sortField = POOL_POSITION_SORT_FIELDS[sort]
+    if (sortField) {
+      response.sort((a, b) => ((a?.[sortField] ?? 0) - (b?.[sortField] ?? 0)) * dir)
     }
     res.json({ items: response, page, limit, total: poolPositions.length })
   } catch (err) {

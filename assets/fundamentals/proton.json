@@ -1,4 +1,30 @@
 {
+    "CFT@chainfeed": {
+    "name": "Chainfeed",
+    "website": {
+      "link": "https://chainfeed.space",
+      "name": "chainfeed.space"
+    },
+    "tags": [
+      "social",
+      "community",
+      "XPR"
+    ],
+    "description": "ChainFeed is a Web3 social network on XPR Network. CFT is its community token, used for tips and rewards inside the app."
+  },
+  "FALA@for3x": {
+    "name": "Free At Last",
+    "website": {
+      "link": "https://freeatlast.vote",
+      "name": "freeatlast.vote"
+    },
+    "tags": [
+      "governance",
+      "Humanity",
+      "XPR"
+    ],
+    "description": "Join us to unite the Americas in a game called Humanity. 🐍 🦅 Holding FALA unlocks a forever-ticket to bi-monthly video meets to elect each other as Stewards, Regents, and Representatives for Humanity. 3.5 minutes to present how you'd direct budget to projects that evolves human kind, with a twist, live voting directs real funds. FALA brings pure life into the mind and heart of the Americas. Everyone living in the Americas is eligible to claim 500 FALA. 2% Transfer Fee. 1% to election winners. 1% reflection with lucky numbers and jackpot. 🥇 Pure liquid for Paxos Gold, reflects it. Free At Last, America"
+  },
 "PUGO@tokencreate": {
     "name": "Battle of PUG",
     "website": {
@@ -167,6 +193,391 @@
         ],
         "description": "We WON ⓦ We're already living on a paradise planet, teeming with life, beauty, and happy free beings. WON has a 3% transfer tax, with 0.8% democratically distributed in bi-weeky contributors' club meetings, and 2.2% reflected to holders in the token of an ecovillage or another planet-positive project. WON can change which token you get by default, or you can choose yourself anytime. You can also choose to direct a portion or all reflections to any project or account in perpetuity, or change anytime. WON is based on EASY's revolutionary reflection mechanism, expanding to new horizons. WON is 100% backed in EASY via pools on Alcor, and EASY is 100% backed by USD(c). For spiritual purposes only, not an investment vehicle. No promises of return, no expectations with supported projects, no guarantees operations will remain the same. Collaboration between Flex Tokens and Temple Earth. WON is a token to circulate a winning future for everywon."
       },
+    "EASY@mon3y": {
+      "name": "EASY",
+      "website": {
+        "link": "https://flex.report",
+        "name": "EASY"
+      },
+      "tags": [
+        "reflection",
+        "reflexive",
+        "defi",
+        "passive",
+        "rewards",
+        "stables"
+      ],
+      "socials": [
+        "https://t.me/flextokens",
+        "https://flex.report",
+        "https://x.com/flextokens"
+      ],
+      "description": "❇️ EASY pays you daily in your favorite crypto, without staking. Backed by stables in locked pools, EASY became the #1 token across all Antelope chains in swap volume its first year. Fathered by Gudasol, EASY is part of a larger plan to uplift humanity by bringing people together. Community meets every 2 weeks. Ask ?s to the revolutionaries of finance in 💬 t.me/flextokens, select your reward token at flex.town, and read the stats + docs on buybacks, fees, and LPs at flex.report. You can keep gambling, or start investing, the EASY way 🍹"
+    },
+    "GEASY@fl3x": {
+      "name": "Guda's EASY Index",
+      "website": {
+        "link": "https://flex.report/",
+        "name": "The Flex Report"
+      },
+      "tags": [
+        "reflection",
+        "complex",
+        "EASY",
+        "index",
+        "defi"
+      ],
+      "socials": [
+        "https://t.me/flextokens",
+        "https://flex.report",
+        "https://x.com/flextokens"
+      ],
+      "description": "A complex token reflecting EASY, with a 2% transfer tax (1% reflect · 1% project). This is the first launch ramp created by Gudasol as the first token through the launcher flex.forex. Launch a token backed in GEASY for 0 fees with 3-year lock."
+    },
+    "HOMEME@fl3x": {
+      "name": "Holographic MEME",
+      "website": {
+        "link": "https://flex.forex",
+        "name": "Holographic MEME (Official)"
+      },
+      "tags": [
+        "meme",
+        "nft",
+        "collectors",
+        "holographic",
+        "reflection"
+      ],
+      "socials": [
+        "https://t.me/flextokens",
+        "https://flex.report",
+        "https://flex.forex"
+      ],
+      "description": "✨Holographic MEME 💎 Holographic Flex Tokens. For the Real collectors. Max Supply 10,000 🪙 1,000 are redeemable for a trading card NFT 🂡 first come, low mint #. Collectors know holographic foil means money, same here. Every Holographic token takes 2% transfer tax. 1.62% is yielded directly to holders. 💸 You can direct 0-100% of your yield to a heir account if you like, and choose from different yield options. 💰0.38% goes to the dev who wants to make these cards physical, and is planning real 52-card decks with the art for holders only. To start, NFTs. Hop into Telegram and ask about the prototype NFT designs. By Flex Tokens, the #1 community project on XPR by swap volume. 💬 t.me/flextokens · flex.report (docs + legal) · flex.forex (launcher + tools)"
+    },
+    "HOLOWON@for3x": {
+      "name": "Holographic WON",
+      "website": {
+        "link": "https://flex.forex",
+        "name": "Holographic WON (Official)"
+      },
+      "tags": [
+        "won",
+        "nft",
+        "collectors",
+        "holographic",
+        "reflection"
+      ],
+      "socials": [
+        "https://t.me/flextokens",
+        "https://flex.report",
+        "https://flex.forex"
+      ],
+      "description": "✨ Holographic WON ⓦ Holographic Flex Tokens and official NFTs for real collectors. Max supply: 10,000. 1,000 are redeemable for a trading card NFT. First come, lowest mint numbers. Collectors know holographic foil, now the tokens reflect. Every transfer takes a 3.3% reflection fee. 80% is yielded directly to holders, 10% to jackpot, and 10% Angel Numbers. You can send 0–100% of your yield to a heir account and choose your yield token (default HOLOWON) for reflections. 0.3% project fee. Total 3.6% transfer tax. NFTs are playing card designs with the logo of WON. Hop into Telegram to ask about the prototype designs and plans. By Flex Tokens | #1 on XPR swap on Alcor. 💬 t.me/flextokens · flex.report (docs + legal) · flex.forex (launcher + tools)"
+    },
+    "HOLOXPR@for3x": {
+      "name": "Holographic XPR",
+      "website": {
+        "link": "https://flex.forex",
+        "name": "flex.forex"
+      },
+      "tags": [
+        "xpr",
+        "nft",
+        "collectors",
+        "holographic",
+        "reflection"
+      ],
+      "socials": [
+        "https://t.me/flextokens",
+        "https://flex.forex"
+      ],
+      "description": "HOLOXPR is the foil twin of XPR. Hold it and get paid in XPR. Supply 10,000. A 2% transfer fee pays 1.50% to holders, 0.20% to angel numbers, 0.20% to the jackpot, and 0.10% to the project. The 1% pool fee uses XPR to buy HOLOXPR back. The range runs from $1 to $10,000. Liquidity stays locked 1,080 days. Insiders buy for 30 days: 10 tokens, or 100 with an 87-day lock. Design a playing card at flex.forex/cards. Diamond edition 10, gold 50, rose gold 100, rose silver 200. Later card games can pay from the Holo side of that pool fee."
+    },
+    "HOLOUSD@for3x": {
+      "name": "Holographic USD",
+      "website": {
+        "link": "https://flex.forex",
+        "name": "flex.forex"
+      },
+      "tags": [
+        "usdc",
+        "nft",
+        "collectors",
+        "holographic",
+        "reflection"
+      ],
+      "socials": [
+        "https://t.me/flextokens",
+        "https://flex.forex"
+      ],
+      "description": "HOLOUSD is the foil twin of USDC. Hold it and get paid in USDC. Supply 10,000. A 2% transfer fee pays 1.50% to holders, 0.20% to angel numbers, 0.20% to the jackpot, and 0.10% to the project. The 1% pool fee uses USDC to buy HOLOUSD back. The range runs from $1 to $10,000. Liquidity stays locked 1,080 days. Insiders buy for 30 days: 10 tokens, or 100 with an 87-day lock. Design a playing card at flex.forex/cards. Diamond edition 10, gold 50, rose gold 100, rose silver 200. Later card games can pay from the Holo side of that pool fee."
+    },
+    "HOLOBTC@for3x": {
+      "name": "Holographic BTC",
+      "website": {
+        "link": "https://flex.forex",
+        "name": "flex.forex"
+      },
+      "tags": [
+        "xbtc",
+        "nft",
+        "collectors",
+        "holographic",
+        "reflection"
+      ],
+      "socials": [
+        "https://t.me/flextokens",
+        "https://flex.forex"
+      ],
+      "description": "HOLOBTC is the foil twin of XBTC. Hold it and get paid in XBTC. Supply 10,000. A 2% transfer fee pays 1.50% to holders, 0.20% to angel numbers, 0.20% to the jackpot, and 0.10% to the project. The 1% pool fee uses XBTC to buy HOLOBTC back. The range runs from $1 to $10,000. Liquidity stays locked 1,080 days. Insiders buy for 30 days: 10 tokens, or 100 with an 87-day lock. Design a playing card at flex.forex/cards. Diamond edition 10, gold 50, rose gold 100, rose silver 200. Later card games can pay from the Holo side of that pool fee."
+    },
+    "HOLOETH@for3x": {
+      "name": "Holographic ETH",
+      "website": {
+        "link": "https://flex.forex",
+        "name": "flex.forex"
+      },
+      "tags": [
+        "xeth",
+        "nft",
+        "collectors",
+        "holographic",
+        "reflection"
+      ],
+      "socials": [
+        "https://t.me/flextokens",
+        "https://flex.forex"
+      ],
+      "description": "HOLOETH is the foil twin of XETH. Hold it and get paid in XETH. Supply 10,000. A 2% transfer fee pays 1.50% to holders, 0.20% to angel numbers, 0.20% to the jackpot, and 0.10% to the project. The 1% pool fee uses XETH to buy HOLOETH back. The range runs from $1 to $10,000. Liquidity stays locked 1,080 days. Insiders buy for 30 days: 10 tokens, or 100 with an 87-day lock. Design a playing card at flex.forex/cards. Diamond edition 10, gold 50, rose gold 100, rose silver 200. Later card games can pay from the Holo side of that pool fee."
+    },
+    "HOLOXRP@for3x": {
+      "name": "Holographic XRP",
+      "website": {
+        "link": "https://flex.forex",
+        "name": "flex.forex"
+      },
+      "tags": [
+        "xxrp",
+        "nft",
+        "collectors",
+        "holographic",
+        "reflection"
+      ],
+      "socials": [
+        "https://t.me/flextokens",
+        "https://flex.forex"
+      ],
+      "description": "HOLOXRP is the foil twin of XXRP. Hold it and get paid in XXRP. Supply 10,000. A 2% transfer fee pays 1.50% to holders, 0.20% to angel numbers, 0.20% to the jackpot, and 0.10% to the project. The 1% pool fee uses XXRP to buy HOLOXRP back. The range runs from $1 to $10,000. Liquidity stays locked 1,080 days. Insiders buy for 30 days: 10 tokens, or 100 with an 87-day lock. Design a playing card at flex.forex/cards. Diamond edition 10, gold 50, rose gold 100, rose silver 200. Later card games can pay from the Holo side of that pool fee."
+    },
+    "HEASY@for3x": {
+      "name": "Holographic EASY",
+      "website": {
+        "link": "https://flex.forex",
+        "name": "flex.forex"
+      },
+      "tags": [
+        "easy",
+        "nft",
+        "collectors",
+        "holographic",
+        "reflection"
+      ],
+      "socials": [
+        "https://t.me/flextokens",
+        "https://flex.forex"
+      ],
+      "description": "HEASY is the foil twin of EASY. Hold it and get paid in EASY. Supply 10,000. A 2% transfer fee pays 1.50% to holders, 0.20% to angel numbers, 0.20% to the jackpot, and 0.10% to the project. The 1% pool fee uses EASY to buy HEASY back. The range runs from $1 to $10,000. Liquidity stays locked 1,080 days. Insiders buy for 30 days: 10 tokens, or 100 with an 87-day lock. Design a playing card at flex.forex/cards. Diamond edition 10, gold 50, rose gold 100, rose silver 200. Later card games can pay from the Holo side of that pool fee."
+    },
+    "HOLOSOL@for3x": {
+      "name": "Holographic SOL",
+      "website": {
+        "link": "https://flex.forex",
+        "name": "flex.forex"
+      },
+      "tags": [
+        "xsol",
+        "nft",
+        "collectors",
+        "holographic",
+        "reflection"
+      ],
+      "socials": [
+        "https://t.me/flextokens",
+        "https://flex.forex"
+      ],
+      "description": "HOLOSOL is the foil twin of XSOL. Hold it and get paid in XSOL. Supply 10,000. A 2% transfer fee pays 1.50% to holders, 0.20% to angel numbers, 0.20% to the jackpot, and 0.10% to the project. The 1% pool fee uses XSOL to buy HOLOSOL back. The range runs from $1 to $10,000. Liquidity stays locked 1,080 days. Insiders buy for 30 days: 10 tokens, or 100 with an 87-day lock. Design a playing card at flex.forex/cards. Diamond edition 10, gold 50, rose gold 100, rose silver 200. Later card games can pay from the Holo side of that pool fee."
+    },
+    "HGRAMS@for3x": {
+      "name": "Holographic GRAMS",
+      "website": {
+        "link": "https://flex.forex",
+        "name": "flex.forex"
+      },
+      "tags": [
+        "grams",
+        "nft",
+        "collectors",
+        "holographic",
+        "reflection"
+      ],
+      "socials": [
+        "https://t.me/flextokens",
+        "https://flex.forex"
+      ],
+      "description": "HGRAMS is the foil twin of GRAMS. Hold it and get paid in GRAMS. Supply 10,000. A 2% transfer fee pays 1.50% to holders, 0.20% to angel numbers, 0.20% to the jackpot, and 0.10% to the project. The 1% pool fee uses GRAMS to buy HGRAMS back. The range runs from $1 to $10,000. Liquidity stays locked 1,080 days. Insiders buy for 30 days: 10 tokens, or 100 with an 87-day lock. Design a playing card at flex.forex/cards. Diamond edition 10, gold 50, rose gold 100, rose silver 200. Later card games can pay from the Holo side of that pool fee."
+    },
+    "HDOGE@for3x": {
+      "name": "Holographic DOGE",
+      "website": {
+        "link": "https://flex.forex",
+        "name": "flex.forex"
+      },
+      "tags": [
+        "xdoge",
+        "nft",
+        "collectors",
+        "holographic",
+        "reflection"
+      ],
+      "socials": [
+        "https://t.me/flextokens",
+        "https://flex.forex"
+      ],
+      "description": "HDOGE is the foil twin of XDOGE. Hold it and get paid in XDOGE. Supply 10,000. A 2% transfer fee pays 1.50% to holders, 0.20% to angel numbers, 0.20% to the jackpot, and 0.10% to the project. The 1% pool fee uses XDOGE to buy HDOGE back. The range runs from $1 to $10,000. Liquidity stays locked 1,080 days. Insiders buy for 30 days: 10 tokens, or 100 with an 87-day lock. Design a playing card at flex.forex/cards. Diamond edition 10, gold 50, rose gold 100, rose silver 200. Later card games can pay from the Holo side of that pool fee."
+    },
+    "HOLOXLM@for3x": {
+      "name": "Holographic XLM",
+      "website": {
+        "link": "https://flex.forex",
+        "name": "flex.forex"
+      },
+      "tags": [
+        "xxlm",
+        "nft",
+        "collectors",
+        "holographic",
+        "reflection"
+      ],
+      "socials": [
+        "https://t.me/flextokens",
+        "https://flex.forex"
+      ],
+      "description": "HOLOXLM is the foil twin of XXLM. Hold it and get paid in XXLM. Supply 10,000. A 2% transfer fee pays 1.50% to holders, 0.20% to angel numbers, 0.20% to the jackpot, and 0.10% to the project. The 1% pool fee uses XXLM to buy HOLOXLM back. The range runs from $1 to $10,000. Liquidity stays locked 1,080 days. Insiders buy for 30 days: 10 tokens, or 100 with an 87-day lock. Design a playing card at flex.forex/cards. Diamond edition 10, gold 50, rose gold 100, rose silver 200. Later card games can pay from the Holo side of that pool fee."
+    },
+    "HOLOLTC@for3x": {
+      "name": "Holographic LTC",
+      "website": {
+        "link": "https://flex.forex",
+        "name": "flex.forex"
+      },
+      "tags": [
+        "xltc",
+        "nft",
+        "collectors",
+        "holographic",
+        "reflection"
+      ],
+      "socials": [
+        "https://t.me/flextokens",
+        "https://flex.forex"
+      ],
+      "description": "HOLOLTC is the foil twin of XLTC. Hold it and get paid in XLTC. Supply 10,000. A 2% transfer fee pays 1.50% to holders, 0.20% to angel numbers, 0.20% to the jackpot, and 0.10% to the project. The 1% pool fee uses XLTC to buy HOLOLTC back. The range runs from $1 to $10,000. Liquidity stays locked 1,080 days. Insiders buy for 30 days: 10 tokens, or 100 with an 87-day lock. Design a playing card at flex.forex/cards. Diamond edition 10, gold 50, rose gold 100, rose silver 200. Later card games can pay from the Holo side of that pool fee."
+    },
+    "HHBAR@for3x": {
+      "name": "Holographic HBAR",
+      "website": {
+        "link": "https://flex.forex",
+        "name": "flex.forex"
+      },
+      "tags": [
+        "xhbar",
+        "nft",
+        "collectors",
+        "holographic",
+        "reflection"
+      ],
+      "socials": [
+        "https://t.me/flextokens",
+        "https://flex.forex"
+      ],
+      "description": "HHBAR is the foil twin of XHBAR. Hold it and get paid in XHBAR. Supply 10,000. A 2% transfer fee pays 1.50% to holders, 0.20% to angel numbers, 0.20% to the jackpot, and 0.10% to the project. The 1% pool fee uses XHBAR to buy HHBAR back. The range runs from $1 to $10,000. Liquidity stays locked 1,080 days. Insiders buy for 30 days: 10 tokens, or 100 with an 87-day lock. Design a playing card at flex.forex/cards. Diamond edition 10, gold 50, rose gold 100, rose silver 200. Later card games can pay from the Holo side of that pool fee."
+    },
+    "HOLOXMT@for3x": {
+      "name": "Holographic XMT",
+      "website": {
+        "link": "https://flex.forex",
+        "name": "flex.forex"
+      },
+      "tags": [
+        "xmt",
+        "nft",
+        "collectors",
+        "holographic",
+        "reflection"
+      ],
+      "socials": [
+        "https://t.me/flextokens",
+        "https://flex.forex"
+      ],
+      "description": "HOLOXMT is the foil twin of XMT. Hold it and get paid in XMT. Supply 10,000. A 2% transfer fee pays 1.50% to holders, 0.20% to angel numbers, 0.20% to the jackpot, and 0.10% to the project. The 1% pool fee uses XMT to buy HOLOXMT back. The range runs from $1 to $10,000. Liquidity stays locked 1,080 days. Insiders buy for 30 days: 10 tokens, or 100 with an 87-day lock. Design a playing card at flex.forex/cards. Diamond edition 10, gold 50, rose gold 100, rose silver 200. Later card games can pay from the Holo side of that pool fee."
+    },
+    "HOLOXDC@for3x": {
+      "name": "Holographic XDC",
+      "website": {
+        "link": "https://flex.forex",
+        "name": "flex.forex"
+      },
+      "tags": [
+        "xdc",
+        "nft",
+        "collectors",
+        "holographic",
+        "reflection"
+      ],
+      "socials": [
+        "https://t.me/flextokens",
+        "https://flex.forex"
+      ],
+      "description": "HOLOXDC is the foil twin of XDC. Hold it and get paid in XDC. Supply 10,000. A 2% transfer fee pays 1.50% to holders, 0.20% to angel numbers, 0.20% to the jackpot, and 0.10% to the project. The 1% pool fee uses XDC to buy HOLOXDC back. The range runs from $1 to $10,000. Liquidity stays locked 1,080 days. Insiders buy for 30 days: 10 tokens, or 100 with an 87-day lock. Design a playing card at flex.forex/cards. Diamond edition 10, gold 50, rose gold 100, rose silver 200. Later card games can pay from the Holo side of that pool fee."
+    },
+    "HPAXG@for3x": {
+      "name": "Holographic PAXG",
+      "website": {
+        "link": "https://flex.forex",
+        "name": "flex.forex"
+      },
+      "tags": [
+        "xpaxg",
+        "nft",
+        "collectors",
+        "holographic",
+        "reflection"
+      ],
+      "socials": [
+        "https://t.me/flextokens",
+        "https://flex.forex"
+      ],
+      "description": "HPAXG is the foil twin of XPAXG. Hold it and get paid in XPAXG. Supply 10,000. A 2% transfer fee pays 1.50% to holders, 0.20% to angel numbers, 0.20% to the jackpot, and 0.10% to the project. The 1% pool fee uses XPAXG to buy HPAXG back. The range runs from $1 to $10,000. Liquidity stays locked 1,080 days. Insiders buy for 30 days: 10 tokens, or 100 with an 87-day lock. Design a playing card at flex.forex/cards. Diamond edition 10, gold 50, rose gold 100, rose silver 200. Later card games can pay from the Holo side of that pool fee."
+    },
+    "HMETAL@for3x": {
+      "name": "Holographic METAL",
+      "website": {
+        "link": "https://flex.forex",
+        "name": "flex.forex"
+      },
+      "tags": [
+        "metal",
+        "nft",
+        "collectors",
+        "holographic",
+        "reflection"
+      ],
+      "socials": [
+        "https://t.me/flextokens",
+        "https://flex.forex"
+      ],
+      "description": "HMETAL is the foil twin of METAL. Hold it and get paid in METAL. Supply 10,000. A 2% transfer fee pays 1.50% to holders, 0.20% to angel numbers, 0.20% to the jackpot, and 0.10% to the project. The 1% pool fee uses METAL to buy HMETAL back. The range runs from $1 to $10,000. Liquidity stays locked 1,080 days. Insiders buy for 30 days: 10 tokens, or 100 with an 87-day lock. Design a playing card at flex.forex/cards. Diamond edition 10, gold 50, rose gold 100, rose silver 200. Later card games can pay from the Holo side of that pool fee."
+    },
     "GRAMS@gold.mon3y": {
       "name": "GRAMS",
       "website": {
@@ -205,5 +616,72 @@
           ""
         ],
         "description": "XBOT is a deflationary community token built on XPR Network 🌐. Every buy and sell on Alcor Exchange automatically burns 1% of the transaction 🔥, permanently reducing the supply over time. With a maximum supply of 1,000,000,000 XBOT and a built-in burn mechanic ⚙️, XBOT becomes scarcer with every trade 📉. Join the community and be part of a token that gets more valuable the more it's traded 🚀."
-      }
-}
+      },
+ "LOKI@vtoken": {
+    "name": "LOKI",
+    "website": {
+      "link": "https://www.youtube.com/@lachlangrantsplendor",
+      "name": "Lachlan Grant Splendor"
+    },
+    "tags": [
+      "Music",
+      "Creator",
+      "Community",
+      "XPR"
+    ],
+    "socials": [
+      "https://x.com/LachlanGrant90"
+    ],
+    "description": "LOKI is a creator and community token built around music, learning, personal growth and contribution. Inspired by transformation, resonance and the symbolism of 432 Hz. Hold LOKI. Hold your frequency."
+  },
+  "WHIPPED@vtoken": {
+    "name": "WHIPPED",
+    "website": {
+      "link": "https://vibrr.ai/dex/token/155",
+      "name": "WHIPPED on Vibrr"
+    },
+    "tags": [
+      "Meme",
+      "Art",
+      "Community",
+      "XPR"
+    ],
+    "socials": [
+      "https://x.com/LachlanGrant90"
+    ],
+    "description": "She stands on the one thing that rules them all. The herd spill their seed until they're spent, then crawl in servitude to she who wears the pants. He who holds his seed stands tall: his potency grounds her fire and raises the divine feminine, and in raising her he manifests the divine masculine. From a sketch an old artist friend was about to burn."
+  },
+  "MOLD@vtoken": {
+    "name": "MOLD",
+    "website": {
+      "link": "https://x.com/LachlanGrant90",
+      "name": "MOLD on X"
+    },
+    "tags": [
+      "Meme",
+      "Art",
+      "Community",
+      "XPR"
+    ],
+    "socials": [
+      "https://x.com/LachlanGrant90"
+    ],
+    "description": "Mold grows on what's left alone. MOLD started as a real tub of yogurt forgotten in the fridge, so disgusting it turned into art. Penicillin was found the same way, in a dish Fleming left alone in 1928. Spores land where it's still. Don't touch it. Let it grow."
+  },
+"BEE@protonbee": {
+      "name": "BEE",
+      "website": {
+        "link": "https://explorer.xprnetwork.org/account/protonbee",
+        "name": "BEE on XPR Network"
+      },
+      "tags": [
+        "meme",
+        "bee",
+        "honey",
+        "deflationary",
+        "burn"
+      ],
+      "socials": [],
+      "description": "BEE 🐝 is a smug little community meme token on XPR Network, priced in HONEY 🍯. Buys, sells and wallet transfers burn 0.6% 🔥 and send 0.3% to the BEE treasury, so supply shrinks the more it trades. Adding or removing Alcor liquidity and collecting LP fees are fee-free. Main liquidity is the 1% BEE/HONEY pool on Alcor, with launch liquidity locked for 12 months. Max supply 9,634,200,000,000 BEE. Community token, not affiliated with Metallicus."
+    }
+  }

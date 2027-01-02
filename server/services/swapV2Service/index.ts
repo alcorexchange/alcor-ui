@@ -12,7 +12,7 @@ import { updateTokensPrices } from '../updaterService/prices'
 import { computeSafePoolTvlUSD } from '../updaterService/poolValuation'
 import { makeSwapBars, resolutions, getBarTimes } from '../updaterService/charts'
 import { poolInstanceFromMongoPool, getRedisTicks } from './utils'
-import { deleteKeysByPattern, getFailOverAlcorOnlyRpc, getToken, getTokens, initRedis, mongoConnect } from './../../utils'
+import { getFailOverAlcorOnlyRpc, getToken, getTokens, initRedis, mongoConnect } from './../../utils'
 import { getRedis, getPublisher } from '../redis'
 
 // Used to wait for pool creation and fetching prices
@@ -59,6 +59,16 @@ async function markPoolFirstSeen(chain: string, poolId: any, blockTime: any) {
   } catch (e: any) {
     console.error(`[${chain}] firstSeenAt update failed for pool ${id}:`, e?.message || e)
   }
+}
+
+// Stores the chain's pending batch once the streamer is past its block, so the swaps of
+// every block before `nextBlock` are in the DB when the streamer marks them processed.
+export async function flushSwapBatchBefore(chain: string, nextBlock: number) {
+  const batch = chainBatches.get(chain)
+  if (!batch || batch.block_num >= nextBlock) return
+
+  await flushSwapBatch(chain, batch)
+  chainBatches.delete(chain)
 }
 
 // Flush all pending batches (for graceful shutdown)
@@ -156,6 +166,8 @@ async function flushSwapBatch(chain: string, batch: SwapBatch) {
       totalUSDVolume,
       tokenA: tokenAamount,
       tokenB: tokenBamount,
+      reserveA: parseAssetPlain(data.reserveA).amount,
+      reserveB: parseAssetPlain(data.reserveB).amount,
       time: swapTime,
       block_num,
     }
@@ -392,17 +404,18 @@ async function handlePoolChart(
   //const minResolution = 60 * 60 // One hour
   const minResolution = 60 // FIXME
   if (last_point && Math.floor(Number(last_point.time) / 1000 / minResolution) == Math.floor(new Date(block_time).getTime() / 1000 / minResolution)) {
-    last_point.price = littleEndianToDesimalString(sqrtPriceX64)
-
-    last_point.reserveA = reserveA
-    last_point.reserveB = reserveB
-
-    last_point.usdReserveA = usdReserveA
-    last_point.usdReserveB = usdReserveB
-
-    last_point.volumeUSD += volumeUSD
-
-    return await last_point.save()
+    // $inc, not read-modify-save: a mint/burn and a swap batch can update the same
+    // point at once, and a save would drop the volume the other one added.
+    return await SwapChartPoint.updateOne({ _id: last_point._id }, {
+      $set: {
+        price: littleEndianToDesimalString(sqrtPriceX64),
+        reserveA,
+        reserveB,
+        usdReserveA,
+        usdReserveB,
+      },
+      $inc: { volumeUSD },
+    })
   } else {
     return await SwapChartPoint.create({
       chain,
@@ -457,6 +470,29 @@ export async function throttledPoolUpdate(chain: string, poolId: number) {
   }, 500)
 }
 
+// Liquidity locks: single scope table keyed by global position id.
+// Absent row = not locked. Expired rows stay until the position is closed.
+// The locks table is not deployed on every chain yet — treat a failed read
+// as "no locks" so position updates keep working there.
+async function fetchLocks(rpc, contract): Promise<Map<number, number>> {
+  try {
+    const rows = await fetchAllRows(rpc, {
+      code: contract,
+      scope: contract,
+      table: 'locks'
+    })
+
+    return new Map(rows.map(r => [Number(r.pos_id), Number(r.unlockTime)]))
+  } catch (e) {
+    console.warn(`fetchLocks failed for ${contract}:`, e.message)
+    return new Map()
+  }
+}
+
+function assignLocks(positions: any[], locks: Map<number, number>) {
+  positions.forEach(p => p.lockedUntil = locks.get(Number(p.id)) ?? null)
+}
+
 async function updatePositions(chain: string, poolId: number) {
   const network = networks[chain]
   const rpc = getFailOverAlcorOnlyRpc(network)
@@ -466,14 +502,18 @@ async function updatePositions(chain: string, poolId: number) {
   const oldData = await redis.get(`positions_${chain}_${poolId}`)
   const oldPositions = oldData ? JSON.parse(oldData) : []
 
-  const positions = await fetchAllRows(rpc, {
-    code: network.amm.contract,
-    scope: poolId,
-    table: 'positions'
-  })
+  const [positions, locks] = await Promise.all([
+    fetchAllRows(rpc, {
+      code: network.amm.contract,
+      scope: poolId,
+      table: 'positions'
+    }),
+    fetchLocks(rpc, network.amm.contract)
+  ])
 
   // Mapping pool id to position
   positions.forEach(p => p.pool = poolId)
+  assignLocks(positions, locks)
 
   // Store positions per pool
   await redis.set(`positions_${chain}_${poolId}`, JSON.stringify(positions))
@@ -520,6 +560,8 @@ export async function initializeAllPoolsData(chain: string) {
 
   console.log(`[${chain}] initializing ticks and positions for ${poolIds.length} pools...`)
 
+  const locks = await fetchLocks(rpc, network.amm.contract)
+
   let totalPositions = 0
   let totalTicks = 0
   const batchSize = 5
@@ -541,6 +583,7 @@ export async function initializeAllPoolsData(chain: string) {
           table: 'positions'
         })
         positions.forEach(p => p.pool = poolId)
+        assignLocks(positions, locks)
         await redis.set(`positions_${chain}_${poolId}`, JSON.stringify(positions))
         totalPositions += positions.length
       } catch (e) {
@@ -566,6 +609,8 @@ export async function initializeAllPositions(chain: string) {
 
   console.log(`[${chain}] initializing positions for ${poolIds.length} pools...`)
 
+  const locks = await fetchLocks(rpc, network.amm.contract)
+
   let totalPositions = 0
   const batchSize = 10
 
@@ -581,6 +626,7 @@ export async function initializeAllPositions(chain: string) {
         })
 
         positions.forEach(p => p.pool = poolId)
+        assignLocks(positions, locks)
         await redis.set(`positions_${chain}_${poolId}`, JSON.stringify(positions))
         totalPositions += positions.length
       } catch (e) {
@@ -929,6 +975,8 @@ export async function handleSwap({ chain, data, trx_id, block_time, block_num })
     totalUSDVolume,
     tokenA: tokenAamount,
     tokenB: tokenBamount,
+    reserveA: parseAssetPlain(data.reserveA).amount,
+    reserveB: parseAssetPlain(data.reserveB).amount,
     time: block_time,
     block_num,
   })
@@ -950,24 +998,6 @@ export async function onSwapAction(message: string) {
     await throttledPoolUpdate(chain, data.poolId)
     await markPoolFirstSeen(chain, data.poolId, block_time)
     await updateTokensPrices(networks[chain]) // Update right away so other handlers will have tokenPrices
-
-    // Lead to high load
-    try {
-      const quantityA = data.tokenA.quantity || data.tokenA.asset
-      const quantityB = data.tokenB.quantity || data.tokenB.asset
-
-      const contractA = data.tokenA.contract || data.tokenA.Contract
-      const contractB = data.tokenB.contract || data.tokenB.Contract
-
-      const tokenA_id = quantityA.split(' ')[1].toLowerCase() + '-' + contractA
-      const tokenB_id = quantityB.split(' ')[1].toLowerCase() + '-' + contractB
-
-      // Removing cache to re-generate swap routes
-      deleteKeysByPattern(getRedis(), `routes_expiration_${chain}-*${tokenA_id}*`)
-      deleteKeysByPattern(getRedis(), `routes_expiration_${chain}-*${tokenB_id}*`)
-    } catch (e) {
-      console.error('REMOVE CACHE ROUTES ERR', e, data)
-    }
   }
 
   if (name == 'logswap') {
@@ -1005,17 +1035,25 @@ export async function onSwapAction(message: string) {
     console.log(`[${chain}] transfer pos #${data.fromPosId || data.posId} from:${data.from} to:${data.to} pool:${data.poolId}`)
   }
 
+  if (name == 'loglock') {
+    console.log(`[${chain}] lock pos #${data.posId} owner:${data.owner} until:${data.unlockTime}`)
+  }
+
   // Only publish realtime events (skip during catch-up to avoid flooding swap-service)
   const eventAge = Date.now() - new Date(block_time).getTime()
   const isRealtime = eventAge < 5 * 60 * 1000 // 5 minutes
 
   // Update pool and positions for position changes
   // Fire and forget - don't block updater
-  if (['logmint', 'logburn', 'logcollect', 'logtransfer'].includes(name)) {
+  if (['logmint', 'logburn', 'logcollect', 'logtransfer', 'loglock'].includes(name)) {
     const poolId = Number(data.poolId)
-    throttledPoolUpdate(chain, poolId).catch(e =>
-      console.error(`[${chain}] pool update error:`, e.message)
-    )
+
+    // loglock does not change pool state or ticks, only the position's lock
+    if (name !== 'loglock') {
+      throttledPoolUpdate(chain, poolId).catch(e =>
+        console.error(`[${chain}] pool update error:`, e.message)
+      )
+    }
 
     // Update positions, then send push to user (so API has fresh data when user fetches)
     updatePositions(chain, poolId)
@@ -1045,7 +1083,7 @@ export async function onSwapAction(message: string) {
       .catch(e => console.error(`[${chain}] position update error:`, e.message))
   }
 
-  if (isRealtime && ['logpool', 'logmint', 'logburn', 'logswap', 'logcollect', 'logtransfer'].includes(name)) {
+  if (isRealtime && ['logpool', 'logmint', 'logburn', 'logswap', 'logcollect', 'logtransfer', 'loglock'].includes(name)) {
     const account = networks[chain].amm.contract
     getPublisher().publish(`chainAction:${chain}:${account}:${name}`, message)
   }
@@ -1059,6 +1097,6 @@ export async function onSwapAction(message: string) {
       sqrtPriceX64,
       parseAssetPlain(data.reserveA).amount,
       parseAssetPlain(data.reserveB).amount,
-    )
+    ).catch(e => console.error(`[${chain}] pool chart update error:`, e.message))
   }
 }

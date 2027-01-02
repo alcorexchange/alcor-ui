@@ -1,30 +1,42 @@
 import schedule from 'node-schedule'
 
 import config from '../../../config'
-import { initialUpdate as swapInitialUpdate } from '../swapV2Service'
+import { initialUpdate as swapInitialUpdate, flushSwapBatchBefore } from '../swapV2Service'
 
 import { getSettings } from '../../utils'
+import { getChain } from '../chain'
 import { updateGlobalStats } from './analytics'
 import { updateMarkets, newMatch } from './markets'
 import { newSwapAction, updatePoolsStats, updatePositionsAggregation } from './swap'
-import { updateCMSucid, updateSystemPrice, updateTokensPrices } from './prices'
+import { updateLpLeaderboard } from './lpLeaderboard'
+import { updateSystemPrice, updateTokensPrices } from './prices'
 import { updateTokenScores } from './tokenScores'
 import { startTokenHoldersUpdater } from './tokenHolders'
 import { startTokenLogosUpdater } from './tokenLogos'
 
-import { streamByTrace, streamByGreymass } from './streamers'
-
 const pLimit = require('p-limit')
 const limit = pLimit(2)
+
+const ALL_SERVICES = ['markets', 'prices', 'swap']
 
 export function startUpdaters() {
   const chains = process.env.NETWORK
     ? [process.env.NETWORK]
-    : ['eos', 'wax', 'proton', 'telos', 'ultra', 'waxtest']
+    : ['eos', 'wax', 'proton', 'telos', 'ultra', 'waxtest', 'xprtest']
 
   chains.forEach(chain => {
-    limit(() => updater(chain, ['markets', 'prices', 'swap']))
-      .catch(e => console.error(`Updater for ${chain} failed:`, e))
+    // A chain runs everything unless it says otherwise — wiretest has no
+    // orderbook, so it opts out of 'markets'.
+    const services = config.networks[chain]?.services ?? ALL_SERVICES
+
+    // A half-started updater keeps its process alive without the streamers: after ex44's
+    // reboot on 2026-10-27 Redis was still loading, startup failed, and nothing was indexed
+    // for 14 hours. Exit instead, so pm2 starts it again once Redis and Mongo are up.
+    limit(() => updater(chain, services))
+      .catch(e => {
+        console.error(`Updater for ${chain} failed, exiting:`, e)
+        process.exit(1)
+      })
   })
 }
 
@@ -51,12 +63,13 @@ export async function updater(chain: string, services: string[]) {
     console.log(`[${chain}] GlobalStats err`, e)
   }
 
-  schedule.scheduleJob('58 * * * *', () => updateGlobalStats(network))
-  setInterval(() => updateGlobalStats(network), 60 * 60 * 1000)
+  // A rejection left unhandled would crash the updater, streamers included.
+  schedule.scheduleJob('58 * * * *', () => updateGlobalStats(network)
+    .catch(e => console.log(`[${chain}] GlobalStats err`, e)))
 
   if (services.includes('prices')) {
     console.log(`[${chain}] Starting price updater...`)
-    await Promise.all([updateSystemPrice(network), updateCMSucid()])
+    await updateSystemPrice(network)
     console.log(`[${chain}] Initial prices fetched, updating token prices...`)
     updateTokensPrices(network)
     setInterval(() => updateSystemPrice(network), 5 * 60 * 1000)
@@ -71,7 +84,7 @@ export async function updater(chain: string, services: string[]) {
     console.log(`[${chain}] Starting streamer for ${network.contract}...`)
     setInterval(() => updateMarkets(network), 3 * 60 * 1000)
 
-    streamByTrace(network, network.contract, newMatch, config.CONTRACT_ACTIONS)
+    getChain(chain).streamActions(network.contract, config.CONTRACT_ACTIONS, newMatch)
       .catch(e => { console.log(`[${chain}:${network.contract}] Streamer error:`, e.message); process.exit(1) })
   }
 
@@ -82,17 +95,19 @@ export async function updater(chain: string, services: string[]) {
       .catch((e) => console.log(`[${chain}] Pool stats update error`, e))
     updatePositionsAggregation(chain)
       .then(() => console.log(`[${chain}] Positions aggregated`))
+      .then(() => updateLpLeaderboard(chain))
       .catch((e) => console.log(`[${chain}] Positions aggregation error`, e))
     console.log(`[${chain}] Starting streamer for ${network.amm.contract}...`)
     setInterval(() => updatePoolsStats(chain), 10 * 60 * 1000)
     setInterval(() => updatePositionsAggregation(chain), 2 * 60 * 1000) // Every 2 minutes
+    setInterval(() => updateLpLeaderboard(chain), 10 * 60 * 1000)
 
-    streamByTrace(
-      network,
+    getChain(chain).streamActions(
       network.amm.contract,
+      ['logmint', 'logswap', 'logburn', 'logpool', 'logcollect', 'transferpos', 'logtransfer', 'loglock'],
       newSwapAction,
-      ['logmint', 'logswap', 'logburn', 'logpool', 'logcollect', 'transferpos', 'logtransfer'],
-      300
+      300,
+      nextBlock => flushSwapBatchBefore(chain, nextBlock)
     )
       .catch(e => { console.log(`[${chain}:${network.amm.contract}] Streamer error:`, e.message); process.exit(1) })
   }

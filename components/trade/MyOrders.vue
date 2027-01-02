@@ -71,7 +71,6 @@ el-table.my-orders(:data='filledPositions' :empty-text='$t("No open orders")' v-
 </template>
 
 <script>
-import { captureException } from '@sentry/browser'
 import { mapGetters, mapState } from 'vuex'
 import AlcorButton from '~/components/AlcorButton.vue'
 
@@ -189,7 +188,6 @@ export default {
           //this.$store.dispatch('loadUserBalances')
         }, 3000)
       } catch (e) {
-        captureException(e, { extra: { order, market_id: this.id } })
         this.$notify({ title: 'Place order', message: e, type: 'error' })
         console.log(e)
       } finally {

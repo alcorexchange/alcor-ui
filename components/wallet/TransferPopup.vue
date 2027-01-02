@@ -38,7 +38,6 @@
 
 <script>
 import { mapState } from 'vuex'
-import { captureException } from '@sentry/browser'
 
 import config from '~/config'
 import TokenImage from '~/components/elements/TokenImage'
@@ -229,7 +228,6 @@ export default {
         //   }
         // )
       } catch (e) {
-        captureException(e)
         this.$notify({
           title: 'Transfer error',
           message: e.message,
